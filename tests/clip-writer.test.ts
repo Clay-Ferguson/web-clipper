@@ -1,0 +1,119 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { appendToLastClip, writeNewClip } from '@/utils/clip-writer';
+import type { ResolvedImage } from '@/utils/images';
+import { getLastClip } from '@/utils/last-clip';
+import { imageToken, type ClipResult } from '@/utils/types';
+
+/** A stand-in for Chrome's downloads: path -> base64. */
+const disk = new Map<string, string>();
+const ids: string[] = [];
+let removable = true;
+let failImages = false;
+
+vi.mock('@/utils/save', () => ({
+  saveFile: async (path: string, data: { base64: string }, conflict: string) => {
+    if (failImages && path.includes('image-')) throw new Error('disk full');
+    let used = path;
+    for (let n = 1; conflict === 'uniquify' && disk.has(used); n++) used = path.replace(/(\.\w+)$/, ` (${n})$1`);
+    disk.set(used, data.base64);
+    return { id: ids.push(used) - 1, name: used.split('/').pop()! };
+  },
+  fileExists: async (id: number) => disk.has(ids[id]!),
+  removeFile: async (id: number) => removable && disk.delete(ids[id]!),
+}));
+
+const read = (path: string) => new TextDecoder().decode(Uint8Array.from(atob(disk.get(path)!), (c) => c.charCodeAt(0)));
+const files = () => [...disk.keys()].sort();
+
+const text = (markdown: string): ClipResult => ({ markdown: `${markdown}\n`, nonce: 'n', images: [] });
+function pictures(markdown: string, count: number): ClipResult {
+  const links = Array.from({ length: count }, (_, i) => `![p](${imageToken('n', i)})`).join('');
+  const images = Array.from({ length: count }, (_, i) => ({ memoryUrls: [], url: `https://e.com/${markdown}${i}.png` }));
+  return { markdown: `${markdown} ${links}\n`, nonce: 'n', images };
+}
+const png = (count: number): ResolvedImage[] =>
+  Array.from({ length: count }, () => ({ source: 'memory', data: { mime: 'image/png', base64: btoa('png') } }));
+
+const create = (clip = text('first'), images: ResolvedImage[] = []) =>
+  writeNewClip(clip, images, 'web-clips', 'stamp', 'https://e.com/  \nDATE\n\n');
+
+beforeEach(async () => {
+  disk.clear();
+  ids.length = 0;
+  removable = true;
+  failImages = false;
+  await browser.storage.local.clear();
+});
+
+describe('append', () => {
+  it('needs an earlier clip', async () => {
+    await expect(appendToLastClip(text('x'), [])).rejects.toThrow('no clip to append to');
+  });
+
+  it('adds text to the same file, again and again, with one header', async () => {
+    await create();
+    await appendToLastClip(text('second'), []);
+    await appendToLastClip(text('third ünï'), []);
+    expect(files()).toEqual(['web-clips/stamp.md']);
+    expect(read('web-clips/stamp.md')).toBe('https://e.com/  \nDATE\n\nfirst\n\n---\n\nsecond\n\n---\n\nthird ünï\n');
+  });
+
+  it('moves a text-only clip into its own folder when images arrive', async () => {
+    await create();
+    await appendToLastClip(pictures('second', 1), png(1));
+    expect(files()).toEqual(['web-clips/stamp/img/image-01.png', 'web-clips/stamp/stamp.md']);
+    expect(read('web-clips/stamp/stamp.md')).toContain('first\n\n---\n\nsecond ![p](img/image-01.png)\n');
+  });
+
+  it('keeps using that folder, and continues the image numbers', async () => {
+    await create(pictures('first', 2), png(2));
+    await appendToLastClip(text('second'), []);
+    await appendToLastClip(pictures('third', 2), png(2));
+    expect(files()).toEqual([
+      ...[1, 2, 3, 4].map((n) => `web-clips/stamp/img/image-0${n}.png`),
+      'web-clips/stamp/stamp.md',
+    ]);
+    expect(read('web-clips/stamp/stamp.md')).toContain('third ![p](img/image-03.png)![p](img/image-04.png)');
+  });
+
+  it('never overwrites an image, and links to the name actually used', async () => {
+    await create(pictures('first', 1), png(1));
+    disk.set('web-clips/stamp/img/image-02.png', 'other');
+    await appendToLastClip(pictures('second', 1), png(1));
+    expect(disk.get('web-clips/stamp/img/image-02.png')).toBe('other');
+    expect(disk.has('web-clips/stamp/img/image-02 (1).png')).toBe(true);
+    expect(read('web-clips/stamp/stamp.md')).toContain('![p](img/image-02%20%281%29.png)');
+  });
+
+  it('does not move the file when no image could be saved', async () => {
+    await create();
+    failImages = true;
+    await appendToLastClip(pictures('second', 1), png(1));
+    expect(files()).toEqual(['web-clips/stamp.md']);
+    expect(read('web-clips/stamp.md')).toContain('![p](https://e.com/second0.png)');
+  });
+
+  it('follows the newest clip', async () => {
+    await create();
+    await writeNewClip(text('newer'), [], 'web-clips', 'stamp2', '');
+    await appendToLastClip(text('more'), []);
+    expect(read('web-clips/stamp2.md')).toBe('newer\n\n---\n\nmore\n');
+    expect(read('web-clips/stamp.md')).not.toContain('more');
+  });
+
+  it('refuses when the file is gone, and changes nothing', async () => {
+    await create();
+    disk.clear();
+    await expect(appendToLastClip(text('x'), [])).rejects.toThrow('moved or deleted');
+    expect(files()).toEqual([]);
+  });
+
+  it('reports an old copy that could not be removed, but keeps appending to the new one', async () => {
+    await create();
+    removable = false;
+    await expect(appendToLastClip(pictures('second', 1), png(1))).rejects.toThrow('old copy could not be removed');
+    expect((await getLastClip())!.dir).toBe('web-clips/stamp');
+    await appendToLastClip(text('third'), []);
+    expect(read('web-clips/stamp/stamp.md')).toContain('third');
+  });
+});

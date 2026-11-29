@@ -17,16 +17,42 @@ export async function showDownloadUi(enabled: boolean): Promise<void> {
   await browser.downloads.setUiOptions({ enabled }).catch(() => {});
 }
 
+export interface SavedFile {
+  id: number;
+  /** The name Chrome used, which differs from the requested one if that was taken. */
+  name: string;
+}
+
 /** Saves one file below Downloads and resolves once it is fully written. */
-export async function saveFile(path: string, data: ImageData64): Promise<void> {
+export async function saveFile(
+  path: string,
+  data: ImageData64,
+  conflictAction: 'uniquify' | 'overwrite',
+): Promise<SavedFile> {
   const url: string = await browser.runtime.sendMessage({ target: 'offscreen', ...data });
-  const id = await browser.downloads.download({
-    url,
-    filename: path,
-    saveAs: false,
-    conflictAction: 'uniquify',
-  });
+  const id = await browser.downloads.download({ url, filename: path, saveAs: false, conflictAction });
   await finished(id);
+  const [item] = await browser.downloads.search({ id });
+  return { id, name: (item?.filename || path).split(/[\\/]/).pop()! };
+}
+
+/** False only if Chrome knows the file is gone; its download history may have been cleared. */
+export async function fileExists(id: number): Promise<boolean> {
+  // The first search only starts the check, and returns before it is done.
+  await browser.downloads.search({ id });
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const [item] = await browser.downloads.search({ id });
+  return item?.exists !== false;
+}
+
+export async function removeFile(id: number): Promise<boolean> {
+  try {
+    await browser.downloads.removeFile(id);
+    return true;
+  } catch (error) {
+    console.warn('[Web Clipper] file not removed', error);
+    return false;
+  }
 }
 
 function finished(id: number): Promise<void> {

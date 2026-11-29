@@ -18,7 +18,7 @@ export default defineConfig({
     // Needed to find the selection inside cross-origin frames, and to download
     // images the browser does not already have in memory.
     host_permissions: ['<all_urls>'],
-    action: { default_title: 'Clip selection to Markdown' },
+    action: { default_title: 'Clip to Markdown' },
     commands: {
       // "_execute_action" behaves exactly like clicking the toolbar icon.
       _execute_action: { suggested_key: { default: 'Alt+Shift+C' } },

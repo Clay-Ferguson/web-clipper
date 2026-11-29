@@ -1,15 +1,15 @@
-import { linkImages } from '@/utils/assemble';
-import { textToBase64 } from '@/utils/base64';
-import { extensionFor, resolveImage, type ResolvedImage } from '@/utils/images';
+import { appendToLastClip, writeNewClip } from '@/utils/clip-writer';
+import { resolveImage, type ResolvedImage } from '@/utils/images';
 import { readMhtmlImages } from '@/utils/mhtml';
-import { clipName, frontMatter, timestamp } from '@/utils/naming';
-import { saveFile, showDownloadUi, withSaving } from '@/utils/save';
+import { clipHeader, timestamp } from '@/utils/naming';
+import { showDownloadUi, withSaving } from '@/utils/save';
 import { getFolder } from '@/utils/settings';
 import type { ClipImage, ClipResult, ImageData64 } from '@/utils/types';
 
-type Tab = { id?: number; url?: string; title?: string };
+type Mode = 'new' | 'append';
+type Tab = { id?: number; url?: string };
 
-const DEFAULT_TITLE = 'Clip selection to Markdown';
+const DEFAULT_TITLE = 'Clip to Markdown';
 
 export default defineBackground(() => {
   // In case the worker was stopped halfway through a clip.
@@ -19,28 +19,33 @@ export default defineBackground(() => {
     browser.contextMenus.removeAll(() => {
       browser.contextMenus.create({
         id: 'clip-selection',
-        title: 'Clip selection to Markdown',
+        title: 'Clip to Markdown',
+        contexts: ['selection'],
+      });
+      browser.contextMenus.create({
+        id: 'append-to-last-clip',
+        title: 'Append to last Clip',
         contexts: ['selection'],
       });
     });
   });
   // The keyboard shortcut (_execute_action) arrives here too.
-  browser.action.onClicked.addListener(enqueue);
-  browser.contextMenus.onClicked.addListener((_info, tab) => {
-    if (tab) enqueue(tab);
+  browser.action.onClicked.addListener((tab) => enqueue(tab, 'new'));
+  browser.contextMenus.onClicked.addListener((info, tab) => {
+    if (tab) enqueue(tab, info.menuItemId === 'append-to-last-clip' ? 'append' : 'new');
   });
 });
 
 let queue: Promise<void> = Promise.resolve();
 
-/** One clip at a time, so that each gets its own timestamp. */
-function enqueue(tab: Tab): void {
-  queue = queue.then(() => run(tab));
+/** One clip at a time: each gets its own timestamp, and appends cannot overtake each other. */
+function enqueue(tab: Tab, mode: Mode): void {
+  queue = queue.then(() => run(tab, mode));
 }
 
-async function run(tab: Tab): Promise<void> {
+async function run(tab: Tab, mode: Mode): Promise<void> {
   try {
-    await clipTab(tab);
+    await clipTab(tab, mode);
     await showResult(tab.id, '✓', '#2e7d32', DEFAULT_TITLE);
   } catch (error) {
     console.error('[Web Clipper]', error);
@@ -49,40 +54,21 @@ async function run(tab: Tab): Promise<void> {
   }
 }
 
-async function clipTab(tab: Tab): Promise<void> {
+async function clipTab(tab: Tab, mode: Mode): Promise<void> {
   if (tab.id === undefined) throw new Error('No page to clip.');
   const tabId = tab.id;
   const clip = await readSelection(tabId);
-  const title = tab.title ?? '';
   const url = tab.url ?? '';
 
   const resolved = await resolveImages(clip.images, tabId, url);
+  if (mode === 'append') {
+    await withSaving(() => appendToLastClip(clip, resolved));
+    return;
+  }
   const folder = await getFolder();
   const date = await uniqueSecond();
-  const name = clipName(date, title);
-
-  await withSaving(async () => {
-    const targets = await Promise.all(
-      clip.images.map(async (image, i) => {
-        const data = resolved[i]!.data;
-        const file = data && `image-${String(i + 1).padStart(2, '0')}.${extensionFor(data)}`;
-        if (data && file) {
-          try {
-            await saveFile(`${folder}/${name}/${file}`, data);
-            return { link: file, saved: true };
-          } catch (error) {
-            console.warn('[Web Clipper] image not saved', image.url, error);
-          }
-        }
-        return { link: /^https?:/.test(image.url) ? image.url : null, saved: false };
-      }),
-    );
-
-    const body = linkImages(clip.markdown, clip.nonce, targets.map((t) => t.link));
-    const markdown = frontMatter(title, url, date) + body;
-    const path = targets.some((t) => t.saved) ? `${folder}/${name}/${name}.md` : `${folder}/${name}.md`;
-    await saveFile(path, { mime: 'text/markdown', base64: textToBase64(markdown) });
-  });
+  const header = clipHeader(url, date);
+  await withSaving(() => writeNewClip(clip, resolved, folder, timestamp(date), header));
 }
 
 async function readSelection(tabId: number): Promise<ClipResult> {

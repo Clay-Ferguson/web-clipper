@@ -1,6 +1,6 @@
 # Web Clipper
 
-A Chrome extension that saves the selected part of a web page as Markdown, with its images, in one click.
+A Chrome Web Browser extension that saves the selected part of a web page as Markdown, with its images, in one click. Select what you want to save, then right-click the selection and click the "Web Clipper -> Clip to Markdown" menu item, to save the content into your Downloads Folder.
 
 ## Build and install
 

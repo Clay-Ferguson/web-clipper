@@ -14,6 +14,14 @@ export interface ClipResult {
   images: ClipImage[];
 }
 
+/** What was saved, for the message shown to the user. */
+export interface SaveReport {
+  /** Path of the Markdown file, relative to Downloads. */
+  path: string;
+  /** Things that went wrong even though the file was written. */
+  warnings: string[];
+}
+
 export interface ImageData64 {
   mime: string;
   base64: string;

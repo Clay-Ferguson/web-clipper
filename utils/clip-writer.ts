@@ -1,9 +1,9 @@
 import { linkImages } from './assemble';
 import { textToBase64 } from './base64';
 import { extensionFor, type ResolvedImage } from './images';
-import { getLastClip, setLastClip } from './last-clip';
+import { getLastClip, setLastClip, type LastClip } from './last-clip';
 import { fileExists, removeFile, saveFile, type SavedFile } from './save';
-import type { ClipResult } from './types';
+import type { ClipResult, SaveReport } from './types';
 
 /** Images go in this folder, next to the Markdown file. */
 const IMAGE_DIR = 'img';
@@ -15,25 +15,30 @@ export async function writeNewClip(
   folder: string,
   name: string,
   header: string,
-): Promise<void> {
+): Promise<SaveReport> {
   const ownDir = `${folder}/${name}`;
   const images = await saveImages(clip, resolved, ownDir, 1);
   const dir = images.anySaved ? ownDir : folder;
   const markdown = header + images.body;
 
   const saved = await saveMarkdown(`${dir}/${name}.md`, markdown, 'uniquify');
-  await setLastClip({
-    dir,
-    file: saved.name,
-    ownFolder: images.anySaved,
-    markdown,
-    nextImage: 1 + clip.images.length,
-    downloadId: saved.id,
-  });
+  const warnings = [...images.warnings];
+  await remember(
+    {
+      dir,
+      file: saved.name,
+      ownFolder: images.anySaved,
+      markdown,
+      nextImage: 1 + clip.images.length,
+      downloadId: saved.id,
+    },
+    warnings,
+  );
+  return { path: `${dir}/${saved.name}`, warnings };
 }
 
 /** Adds a clip to the end of the last file, moving it to its own folder if images require one. */
-export async function appendToLastClip(clip: ClipResult, resolved: ResolvedImage[]): Promise<void> {
+export async function appendToLastClip(clip: ClipResult, resolved: ResolvedImage[]): Promise<SaveReport> {
   const last = await getLastClip();
   if (!last) throw new Error('There is no clip to append to yet.');
   if (!(await fileExists(last.downloadId))) {
@@ -48,17 +53,32 @@ export async function appendToLastClip(clip: ClipResult, resolved: ResolvedImage
   const markdown = `${last.markdown.trimEnd()}\n\n---\n\n${images.body}`;
 
   const saved = await saveMarkdown(`${dir}/${last.file}`, markdown, move ? 'uniquify' : 'overwrite');
-  await setLastClip({
-    dir,
-    file: saved.name,
-    ownFolder: last.ownFolder || move,
-    markdown,
-    nextImage: last.nextImage + clip.images.length,
-    downloadId: saved.id,
-  });
+  const warnings = [...images.warnings];
+  await remember(
+    {
+      dir,
+      file: saved.name,
+      ownFolder: last.ownFolder || move,
+      markdown,
+      nextImage: last.nextImage + clip.images.length,
+      downloadId: saved.id,
+    },
+    warnings,
+  );
   // Only once the new copy is safely on disk.
   if (move && !(await removeFile(last.downloadId))) {
-    throw new Error(`Appended, but the old copy could not be removed: ${last.dir}/${last.file}`);
+    warnings.push(`The old copy could not be removed: ${last.dir}/${last.file}`);
+  }
+  return { path: `${dir}/${saved.name}`, warnings };
+}
+
+/** The file is already on disk by now, so a failure here is only a warning. */
+async function remember(clip: LastClip, warnings: string[]): Promise<void> {
+  try {
+    await setLastClip(clip);
+  } catch (error) {
+    console.warn('[Web Clipper] clip not remembered', error);
+    warnings.push(error instanceof Error ? error.message : String(error));
   }
 }
 
@@ -67,8 +87,10 @@ async function saveImages(
   resolved: ResolvedImage[],
   dir: string,
   firstNumber: number,
-): Promise<{ body: string; anySaved: boolean }> {
+): Promise<{ body: string; anySaved: boolean; warnings: string[] }> {
   let anySaved = false;
+  let linked = 0;
+  let dropped = 0;
   const targets = await Promise.all(
     clip.images.map(async (image, i) => {
       const data = resolved[i]?.data;
@@ -84,10 +106,19 @@ async function saveImages(
           console.warn('[Web Clipper] image not saved', image.url, error);
         }
       }
-      return /^https?:/.test(image.url) ? image.url : null;
+      if (/^https?:/.test(image.url)) {
+        linked++;
+        return image.url;
+      }
+      dropped++;
+      return null;
     }),
   );
-  return { body: linkImages(clip.markdown, clip.nonce, targets), anySaved };
+  const total = clip.images.length;
+  const warnings: string[] = [];
+  if (linked) warnings.push(`Images not saved, linked to the web instead: ${linked} of ${total}`);
+  if (dropped) warnings.push(`Images not saved, left out: ${dropped} of ${total}`);
+  return { body: linkImages(clip.markdown, clip.nonce, targets), anySaved, warnings };
 }
 
 function saveMarkdown(path: string, markdown: string, conflict: 'uniquify' | 'overwrite'): Promise<SavedFile> {

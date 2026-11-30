@@ -15,7 +15,13 @@ Other scripts: `npm run dev` (auto-reload), `npm test`, `npm run typecheck`, `np
 
 ## Use
 
-Select something, then click the toolbar icon, press `Alt+Shift+C`, or right-click and choose **Clip to Markdown**. A check mark on the icon means it was saved. An exclamation mark means it was not; hover over the icon for the reason.
+Select something, then click the toolbar icon, press `Alt+Shift+C`, or right-click and choose **Clip to Markdown**. A message in the top right corner of the page confirms that the file was written and where it is. Click it to dismiss it.
+
+- Green: saved.
+- Amber: saved, but something went wrong, such as an image that could not be saved.
+- Red: not saved, and why.
+
+The icon shows the same thing as a check mark or an exclamation mark (hover over it for the reason), since Chrome does not allow messages on some pages.
 
 ### Adding to a clip
 

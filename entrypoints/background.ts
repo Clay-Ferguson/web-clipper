@@ -4,7 +4,8 @@ import { readMhtmlImages } from '@/utils/mhtml';
 import { clipHeader, timestamp } from '@/utils/naming';
 import { showDownloadUi, withSaving } from '@/utils/save';
 import { getFolder } from '@/utils/settings';
-import type { ClipImage, ClipResult, ImageData64 } from '@/utils/types';
+import { showToast, type ToastKind } from '@/utils/toast';
+import type { ClipImage, ClipResult, ImageData64, SaveReport } from '@/utils/types';
 
 type Mode = 'new' | 'append';
 type Tab = { id?: number; url?: string };
@@ -45,16 +46,18 @@ function enqueue(tab: Tab, mode: Mode): void {
 
 async function run(tab: Tab, mode: Mode): Promise<void> {
   try {
-    await clipTab(tab, mode);
-    await showResult(tab.id, '✓', '#2e7d32', DEFAULT_TITLE);
+    const { path, warnings } = await clipTab(tab, mode);
+    const title = `${mode === 'append' ? 'Appended to' : 'Saved to'} Downloads/${path}`;
+    if (warnings.length) await showResult(tab.id, 'warning', title, warnings);
+    else await showResult(tab.id, 'success', title);
   } catch (error) {
     console.error('[Web Clipper]', error);
     const message = error instanceof Error ? error.message : String(error);
-    await showResult(tab.id, '!', '#c62828', `Web Clipper: ${message}`);
+    await showResult(tab.id, 'error', mode === 'append' ? 'Could not append' : 'Could not save the clip', [message]);
   }
 }
 
-async function clipTab(tab: Tab, mode: Mode): Promise<void> {
+async function clipTab(tab: Tab, mode: Mode): Promise<SaveReport> {
   if (tab.id === undefined) throw new Error('No page to clip.');
   const tabId = tab.id;
   const clip = await readSelection(tabId);
@@ -62,13 +65,12 @@ async function clipTab(tab: Tab, mode: Mode): Promise<void> {
 
   const resolved = await resolveImages(clip.images, tabId, url);
   if (mode === 'append') {
-    await withSaving(() => appendToLastClip(clip, resolved));
-    return;
+    return withSaving(() => appendToLastClip(clip, resolved));
   }
   const folder = await getFolder();
   const date = await uniqueSecond();
   const header = clipHeader(url, date);
-  await withSaving(() => writeNewClip(clip, resolved, folder, timestamp(date), header));
+  return withSaving(() => writeNewClip(clip, resolved, folder, timestamp(date), header));
 }
 
 async function readSelection(tabId: number): Promise<ClipResult> {
@@ -133,13 +135,43 @@ async function uniqueSecond(): Promise<Date> {
   return date;
 }
 
-async function showResult(tabId: number | undefined, text: string, color: string, title: string): Promise<void> {
+const BADGES: Record<ToastKind, { text: string; color: string }> = {
+  success: { text: '✓', color: '#2e7d32' },
+  warning: { text: '!', color: '#b26a00' },
+  error: { text: '!', color: '#c62828' },
+};
+
+/** Shows a toast in the page, and a badge for pages where Chrome does not allow one. */
+async function showResult(
+  tabId: number | undefined,
+  kind: ToastKind,
+  title: string,
+  details: string[] = [],
+): Promise<void> {
+  if (tabId !== undefined) void toast(tabId, kind, title, details);
+
+  const { text, color } = BADGES[kind];
+  const hover = kind === 'success' ? DEFAULT_TITLE : `Web Clipper: ${[title, ...details].join('\n')}`;
   // The tab may have been closed in the meantime.
   await Promise.all([
     browser.action.setBadgeBackgroundColor({ tabId, color }),
     browser.action.setBadgeTextColor({ tabId, color: '#ffffff' }),
     browser.action.setBadgeText({ tabId, text }),
-    browser.action.setTitle({ tabId, title }),
+    browser.action.setTitle({ tabId, title: hover }),
   ]).catch(() => {});
   setTimeout(() => void browser.action.setBadgeText({ tabId, text: '' }).catch(() => {}), 4000);
+}
+
+/** Not awaited by the queue: a page that does not respond must not hold up the next clip. */
+async function toast(tabId: number, kind: ToastKind, title: string, details: string[]): Promise<void> {
+  try {
+    await browser.scripting.executeScript({
+      target: { tabId },
+      injectImmediately: true,
+      func: showToast,
+      args: [kind, title, details],
+    });
+  } catch (error) {
+    console.info('[Web Clipper] no toast on this page', error);
+  }
 }

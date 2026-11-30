@@ -111,9 +111,42 @@ describe('append', () => {
   it('reports an old copy that could not be removed, but keeps appending to the new one', async () => {
     await create();
     removable = false;
-    await expect(appendToLastClip(pictures('second', 1), png(1))).rejects.toThrow('old copy could not be removed');
+    expect(await appendToLastClip(pictures('second', 1), png(1))).toEqual({
+      path: 'web-clips/stamp/stamp.md',
+      warnings: ['The old copy could not be removed: web-clips/stamp.md'],
+    });
     expect((await getLastClip())!.dir).toBe('web-clips/stamp');
     await appendToLastClip(text('third'), []);
     expect(read('web-clips/stamp/stamp.md')).toContain('third');
+  });
+});
+
+describe('report', () => {
+  it('gives the path of the file, with no warnings when all went well', async () => {
+    expect(await create()).toEqual({ path: 'web-clips/stamp.md', warnings: [] });
+    expect(await appendToLastClip(text('x'), [])).toEqual({ path: 'web-clips/stamp.md', warnings: [] });
+    expect(await create(pictures('p', 1), png(1))).toEqual({ path: 'web-clips/stamp/stamp.md', warnings: [] });
+  });
+
+  it('gives the name Chrome actually used', async () => {
+    await create();
+    expect((await create()).path).toBe('web-clips/stamp (1).md');
+  });
+
+  it('counts the images that were linked or left out', async () => {
+    const clip = pictures('p', 3);
+    clip.images[2]!.url = 'blob:https://e.com/1';
+    const none = { source: 'unavailable', data: null } as const;
+    expect((await create(clip, [...png(1), none, none])).warnings).toEqual([
+      'Images not saved, linked to the web instead: 1 of 3',
+      'Images not saved, left out: 1 of 3',
+    ]);
+  });
+
+  it('warns, rather than fails, when the clip cannot be remembered', async () => {
+    const set = vi.spyOn(browser.storage.local, 'set').mockRejectedValueOnce(new Error('quota'));
+    expect(await create()).toEqual({ path: 'web-clips/stamp.md', warnings: ['This clip cannot be appended to (quota)'] });
+    set.mockRestore();
+    await expect(appendToLastClip(text('x'), [])).rejects.toThrow('no clip to append to');
   });
 });

@@ -141,7 +141,7 @@ async function clipTab(tab: Tab, mode: Mode): Promise<SaveReport> {
 
   const resolved = await resolveImages(clip.images, tabId, url);
   if (mode === 'append') {
-    return withSaving(() => appendToLastClip(clip, resolved));
+    return withSaving(() => appendToLastClip(clip, resolved, url));
   }
   const folder = await getFolder();
   const date = await uniqueSecond();

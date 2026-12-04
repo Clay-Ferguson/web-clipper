@@ -25,7 +25,7 @@ The icon shows the same thing as a check mark or an exclamation mark (hover over
 
 ### Adding to a clip
 
-To collect several selections in one file, clip the first one as usual, then right-click each of the others and choose **Append to last Clip**. Each is added to the end of the most recent clip, below a `---` line. When there is more than one menu item to show, Chrome groups them under a **Web Clipper** submenu.
+To collect several selections in one file, clip the first one as usual, then right-click each of the others and choose **Append to last Clip**. Each is added to the end of the most recent clip, below a `---` line. If the selection comes from a page whose address is not in the file yet, that address goes on its own line at the top of the appended part. When there is more than one menu item to show, Chrome groups them under a **Web Clipper** submenu.
 
 If the clip had no images and an appended selection does, the Markdown file is moved into its own folder first.
 

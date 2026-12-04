@@ -55,14 +55,25 @@ describe('append', () => {
     await appendToLastClip(text('second'), []);
     await appendToLastClip(text('third ünï'), []);
     expect(files()).toEqual(['web-clips/stamp.md']);
-    expect(read('web-clips/stamp.md')).toBe('https://e.com/  \nDATE\n\nfirst\n\n---\n\nsecond\n\n---\n\nthird ünï\n');
+    expect(read('web-clips/stamp.md')).toBe('https://e.com/  \nDATE\n\nfirst\n\n---\nsecond\n\n---\nthird ünï\n');
+  });
+
+  it('puts the page address above an appended part only when the file does not have it yet', async () => {
+    await create();
+    await appendToLastClip(text('same page'), [], 'https://e.com/');
+    await appendToLastClip(text('other page'), [], 'https://other.com/a');
+    await appendToLastClip(text('other again'), [], 'https://other.com/a');
+    expect(read('web-clips/stamp.md')).toBe(
+      'https://e.com/  \nDATE\n\nfirst\n\n---\nsame page\n\n---\n' +
+        'https://other.com/a\n\nother page\n\n---\nother again\n',
+    );
   });
 
   it('moves a text-only clip into its own folder when images arrive', async () => {
     await create();
     await appendToLastClip(pictures('second', 1), png(1));
     expect(files()).toEqual(['web-clips/stamp/img/image-01.png', 'web-clips/stamp/stamp.md']);
-    expect(read('web-clips/stamp/stamp.md')).toContain('first\n\n---\n\nsecond ![p](img/image-01.png)\n');
+    expect(read('web-clips/stamp/stamp.md')).toContain('first\n\n---\nsecond ![p](img/image-01.png)\n');
   });
 
   it('keeps using that folder, and continues the image numbers', async () => {
@@ -97,7 +108,7 @@ describe('append', () => {
     await create();
     await writeNewClip(text('newer'), [], 'web-clips', 'stamp2', '');
     await appendToLastClip(text('more'), []);
-    expect(read('web-clips/stamp2.md')).toBe('newer\n\n---\n\nmore\n');
+    expect(read('web-clips/stamp2.md')).toBe('newer\n\n---\nmore\n');
     expect(read('web-clips/stamp.md')).not.toContain('more');
   });
 
@@ -134,7 +145,7 @@ describe('edit', () => {
     expect(files()).toEqual(['web-clips/stamp.md']);
     expect(read('web-clips/stamp.md')).toBe('edited\n');
     await appendToLastClip(text('more'), []);
-    expect(read('web-clips/stamp.md')).toBe('edited\n\n---\n\nmore\n');
+    expect(read('web-clips/stamp.md')).toBe('edited\n\n---\nmore\n');
   });
 
   it('saves inside the folder of a clip with images', async () => {

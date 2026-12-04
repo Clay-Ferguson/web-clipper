@@ -37,8 +37,12 @@ export async function writeNewClip(
   return { path: `${dir}/${saved.name}`, warnings };
 }
 
-/** Adds a clip to the end of the last file, moving it to its own folder if images require one. */
-export async function appendToLastClip(clip: ClipResult, resolved: ResolvedImage[]): Promise<SaveReport> {
+/**
+ * Adds a clip to the end of the last file, moving it to its own folder if images require one.
+ * `url` is the page the clip came from: if the file does not mention it yet, it goes on a
+ * line of its own at the top of the appended part, so clips from other pages show their source.
+ */
+export async function appendToLastClip(clip: ClipResult, resolved: ResolvedImage[], url = ''): Promise<SaveReport> {
   const last = await getLastClip();
   if (!last) throw new Error('There is no clip to append to yet.');
   if (!(await fileExists(last.downloadId))) {
@@ -49,8 +53,10 @@ export async function appendToLastClip(clip: ClipResult, resolved: ResolvedImage
   const images = await saveImages(clip, resolved, ownDir, last.nextImage);
   const move = images.anySaved && !last.ownFolder;
   const dir = move ? ownDir : last.dir;
+  // The address and the clip go right under the divider, with a blank line between them.
+  const source = url && !last.markdown.includes(url) ? `${url}\n\n` : '';
   // Without the blank line above it, "---" would turn the previous line into a heading.
-  const markdown = `${last.markdown.trimEnd()}\n\n---\n\n${images.body}`;
+  const markdown = `${last.markdown.trimEnd()}\n\n---\n${source}${images.body}`;
 
   const saved = await saveMarkdown(`${dir}/${last.file}`, markdown, move ? 'uniquify' : 'overwrite');
   const warnings = [...images.warnings];

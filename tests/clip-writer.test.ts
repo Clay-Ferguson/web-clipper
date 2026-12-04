@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { appendToLastClip, writeNewClip } from '@/utils/clip-writer';
+import { appendToLastClip, rewriteLastClip, writeNewClip } from '@/utils/clip-writer';
 import type { ResolvedImage } from '@/utils/images';
 import { getLastClip } from '@/utils/last-clip';
 import { imageToken, type ClipResult } from '@/utils/types';
@@ -118,6 +118,45 @@ describe('append', () => {
     expect((await getLastClip())!.dir).toBe('web-clips/stamp');
     await appendToLastClip(text('third'), []);
     expect(read('web-clips/stamp/stamp.md')).toContain('third');
+  });
+});
+
+describe('edit', () => {
+  const openedWith = async () => (await getLastClip())!.downloadId;
+
+  it('needs an earlier clip', async () => {
+    await expect(rewriteLastClip('x', 0)).rejects.toThrow('no clip to save to');
+  });
+
+  it('replaces the text of the file, and later appends keep the edit', async () => {
+    await create();
+    expect(await rewriteLastClip('edited\n', await openedWith())).toEqual({ path: 'web-clips/stamp.md', warnings: [] });
+    expect(files()).toEqual(['web-clips/stamp.md']);
+    expect(read('web-clips/stamp.md')).toBe('edited\n');
+    await appendToLastClip(text('more'), []);
+    expect(read('web-clips/stamp.md')).toBe('edited\n\n---\n\nmore\n');
+  });
+
+  it('saves inside the folder of a clip with images', async () => {
+    await create(pictures('first', 1), png(1));
+    expect((await rewriteLastClip('edited\n', await openedWith())).path).toBe('web-clips/stamp/stamp.md');
+    expect(read('web-clips/stamp/stamp.md')).toBe('edited\n');
+  });
+
+  it('refuses when the clip was appended to while the editor was open', async () => {
+    await create();
+    const opened = await openedWith();
+    await appendToLastClip(text('more'), []);
+    await expect(rewriteLastClip('edited\n', opened)).rejects.toThrow('changed while the editor was open');
+    expect(read('web-clips/stamp.md')).toContain('more');
+  });
+
+  it('refuses when the file is gone, and changes nothing', async () => {
+    await create();
+    const opened = await openedWith();
+    disk.clear();
+    await expect(rewriteLastClip('edited\n', opened)).rejects.toThrow('moved or deleted');
+    expect(files()).toEqual([]);
   });
 });
 

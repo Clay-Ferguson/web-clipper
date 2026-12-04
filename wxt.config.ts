@@ -18,10 +18,7 @@ export default defineConfig({
     // Needed to find the selection inside cross-origin frames, and to download
     // images the browser does not already have in memory.
     host_permissions: ['<all_urls>'],
-    action: { default_title: 'Clip to Markdown' },
-    commands: {
-      // "_execute_action" behaves exactly like clicking the toolbar icon.
-      _execute_action: { suggested_key: { default: 'Alt+Shift+C' } },
-    },
+    // Clicking the icon opens the editor for the last clip; clipping is only in the context menu.
+    action: { default_title: 'Edit Last Clip' },
   },
 });

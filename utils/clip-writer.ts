@@ -72,6 +72,27 @@ export async function appendToLastClip(clip: ClipResult, resolved: ResolvedImage
   return { path: `${dir}/${saved.name}`, warnings };
 }
 
+/**
+ * Replaces the text of the last file with what was typed in the editor.
+ * `openedWith` is the download id the editor was opened with: if the file was
+ * written since (by an append), saving would lose that, so nothing is saved.
+ */
+export async function rewriteLastClip(markdown: string, openedWith: number): Promise<SaveReport> {
+  const last = await getLastClip();
+  if (!last) throw new Error('There is no clip to save to.');
+  if (last.downloadId !== openedWith) {
+    throw new Error('The clip changed while the editor was open. Nothing was saved.');
+  }
+  if (!(await fileExists(last.downloadId))) {
+    throw new Error('The last clip was moved or deleted. Save a new clip first.');
+  }
+
+  const saved = await saveMarkdown(`${last.dir}/${last.file}`, markdown, 'overwrite');
+  const warnings: string[] = [];
+  await remember({ ...last, file: saved.name, markdown, downloadId: saved.id }, warnings);
+  return { path: `${last.dir}/${saved.name}`, warnings };
+}
+
 /** The file is already on disk by now, so a failure here is only a warning. */
 async function remember(clip: LastClip, warnings: string[]): Promise<void> {
   try {

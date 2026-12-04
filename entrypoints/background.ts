@@ -1,8 +1,10 @@
-import { appendToLastClip, writeNewClip } from '@/utils/clip-writer';
+import { appendToLastClip, rewriteLastClip, writeNewClip } from '@/utils/clip-writer';
+import { showEditor, type IconPixels, type SaveLastClipMessage } from '@/utils/editor';
 import { resolveImage, type ResolvedImage } from '@/utils/images';
 import { readMhtmlImages } from '@/utils/mhtml';
 import { clipHeader, timestamp } from '@/utils/naming';
-import { showDownloadUi, withSaving } from '@/utils/save';
+import { getLastClip } from '@/utils/last-clip';
+import { fileExists, showDownloadUi, withSaving } from '@/utils/save';
 import { getFolder } from '@/utils/settings';
 import { showToast, type ToastKind } from '@/utils/toast';
 import type { ClipImage, ClipResult, ImageData64, SaveReport } from '@/utils/types';
@@ -10,7 +12,7 @@ import type { ClipImage, ClipResult, ImageData64, SaveReport } from '@/utils/typ
 type Mode = 'new' | 'append';
 type Tab = { id?: number; url?: string };
 
-const DEFAULT_TITLE = 'Clip to Markdown';
+const DEFAULT_TITLE = 'Edit Last Clip';
 
 export default defineBackground(() => {
   // In case the worker was stopped halfway through a clip.
@@ -28,33 +30,107 @@ export default defineBackground(() => {
         title: 'Append to last Clip',
         contexts: ['selection'],
       });
+      // Needs no selection, so it is offered wherever the page is right-clicked.
+      browser.contextMenus.create({
+        id: 'edit-last-clip',
+        title: 'Edit Last Clip',
+        contexts: ['all'],
+      });
     });
   });
-  // The keyboard shortcut (_execute_action) arrives here too.
-  browser.action.onClicked.addListener((tab) => enqueue(tab, 'new'));
+  // The context menu is the only way to clip; the toolbar icon opens the editor too.
   browser.contextMenus.onClicked.addListener((info, tab) => {
-    if (tab) enqueue(tab, info.menuItemId === 'append-to-last-clip' ? 'append' : 'new');
+    if (!tab) return;
+    if (info.menuItemId === 'edit-last-clip') enqueue(() => openEditor(tab));
+    else enqueue(() => run(tab, info.menuItemId === 'append-to-last-clip' ? 'append' : 'new'));
+  });
+  browser.action.onClicked.addListener((tab) => enqueue(() => openEditor(tab)));
+  browser.runtime.onMessage.addListener((message: SaveLastClipMessage, sender) => {
+    if (sender.id !== browser.runtime.id || message?.target !== 'background') return;
+    if (message.type !== 'save-last-clip') return;
+    enqueue(() => saveEdit(sender.tab?.id, message.markdown, message.downloadId));
   });
 });
 
 let queue: Promise<void> = Promise.resolve();
 
-/** One clip at a time: each gets its own timestamp, and appends cannot overtake each other. */
-function enqueue(tab: Tab, mode: Mode): void {
-  queue = queue.then(() => run(tab, mode));
+/**
+ * One job at a time: each clip gets its own timestamp, appends cannot overtake
+ * each other, and the editor never opens or saves halfway through an append.
+ */
+function enqueue(job: () => Promise<void>): void {
+  queue = queue.then(job);
 }
 
 async function run(tab: Tab, mode: Mode): Promise<void> {
   try {
     const { path, warnings } = await clipTab(tab, mode);
-    const title = `${mode === 'append' ? 'Appended to' : 'Saved to'} Downloads/${path}`;
-    if (warnings.length) await showResult(tab.id, 'warning', title, warnings);
-    else await showResult(tab.id, 'success', title);
+    await showSaved(tab.id, `${mode === 'append' ? 'Appended to' : 'Saved to'} Downloads/${path}`, warnings);
   } catch (error) {
-    console.error('[Web Clipper]', error);
-    const message = error instanceof Error ? error.message : String(error);
-    await showResult(tab.id, 'error', mode === 'append' ? 'Could not append' : 'Could not save the clip', [message]);
+    await showFailure(tab.id, mode === 'append' ? 'Could not append' : 'Could not save the clip', error);
   }
+}
+
+/** Shows the last clip in a dialog over the page. Saving comes back as a message. */
+async function openEditor(tab: Tab): Promise<void> {
+  try {
+    if (tab.id === undefined) throw new Error('No page to show the editor on.');
+    const last = await getLastClip();
+    if (!last) throw new Error('There is no clip to edit yet.');
+    if (!(await fileExists(last.downloadId))) {
+      throw new Error('The last clip was moved or deleted. Save a new clip first.');
+    }
+    await browser.scripting
+      .executeScript({
+        target: { tabId: tab.id },
+        func: showEditor,
+        args: [last.file, last.markdown, last.downloadId, await loadIcon()],
+      })
+      .catch(() => {
+        throw new Error('Chrome does not allow extensions to show the editor on this page.');
+      });
+  } catch (error) {
+    await showFailure(tab.id, 'Could not open the editor', error);
+  }
+}
+
+let icon: Promise<IconPixels | null> | undefined;
+
+/** Read once per worker; the editor shows the dialog without it if this fails. */
+function loadIcon(): Promise<IconPixels | null> {
+  icon ??= (async () => {
+    const response = await fetch(browser.runtime.getURL('/icon/48.png'));
+    const bitmap = await createImageBitmap(await response.blob());
+    const size = bitmap.width;
+    const context = new OffscreenCanvas(size, size).getContext('2d')!;
+    context.drawImage(bitmap, 0, 0);
+    return { size, pixels: Array.from(context.getImageData(0, 0, size, size).data) };
+  })().catch((error) => {
+    console.warn('[Web Clipper] icon not loaded', error);
+    icon = undefined;
+    return null;
+  });
+  return icon;
+}
+
+async function saveEdit(tabId: number | undefined, markdown: string, downloadId: number): Promise<void> {
+  try {
+    const { path, warnings } = await withSaving(() => rewriteLastClip(markdown, downloadId));
+    await showSaved(tabId, `Saved to Downloads/${path}`, warnings);
+  } catch (error) {
+    await showFailure(tabId, 'Could not save the clip', error);
+  }
+}
+
+async function showSaved(tabId: number | undefined, title: string, warnings: string[]): Promise<void> {
+  if (warnings.length) await showResult(tabId, 'warning', title, warnings);
+  else await showResult(tabId, 'success', title);
+}
+
+async function showFailure(tabId: number | undefined, title: string, error: unknown): Promise<void> {
+  console.error('[Web Clipper]', error);
+  const message = error instanceof Error ? error.message : String(error);
+  await showResult(tabId, 'error', title, [message]);
 }
 
 async function clipTab(tab: Tab, mode: Mode): Promise<SaveReport> {

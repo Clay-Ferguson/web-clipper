@@ -15,7 +15,7 @@ Other scripts: `npm run dev` (auto-reload), `npm test`, `npm run typecheck`, `np
 
 ## Use
 
-Select something, then click the toolbar icon, press `Alt+Shift+C`, or right-click and choose **Clip to Markdown**. A message in the top right corner of the page confirms that the file was written and where it is. Click it to dismiss it.
+Select something, then right-click it and choose **Clip to Markdown**. The context menu is the only way to clip: the toolbar icon opens the editor instead (see below). A message in the top right corner of the page confirms that the file was written and where it is. Click it to dismiss it.
 
 - Green: saved.
 - Amber: saved, but something went wrong, such as an image that could not be saved.
@@ -25,11 +25,19 @@ The icon shows the same thing as a check mark or an exclamation mark (hover over
 
 ### Adding to a clip
 
-To collect several selections in one file, clip the first one as usual, then right-click each of the others and choose **Append to last Clip**. Each is added to the end of the most recent clip, below a `---` line. Because there are two menu items, Chrome groups them under a **Web Clipper** submenu.
+To collect several selections in one file, clip the first one as usual, then right-click each of the others and choose **Append to last Clip**. Each is added to the end of the most recent clip, below a `---` line. When there is more than one menu item to show, Chrome groups them under a **Web Clipper** submenu.
 
 If the clip had no images and an appended selection does, the Markdown file is moved into its own folder first.
 
-**Finish appending before you edit the file.** Chrome extensions cannot read files, so appending writes the whole file again from the extension's own copy. Edits made in the meantime are lost.
+**Finish appending before you edit the file in another program.** Chrome extensions cannot read files, so appending writes the whole file again from the extension's own copy. Edits made elsewhere in the meantime are lost. Edits made in the extension's own editor are kept.
+
+### Editing the last clip
+
+Click the toolbar icon, or right-click anywhere on the page and choose **Edit Last Clip**, to open the most recent clip in a dialog over the page, in a fixed-width font. Change the text, then click **Save** (or press `Ctrl+S`) to write the file again, or **Cancel** (or press `Esc`) to close it without saving.
+
+The editor shows the extension's own copy of the file, for the same reason as above: edits made to the file in another program are not shown, and saving overwrites them. If something is appended to the clip while the editor is open, saving is refused so that the appended part is not lost; open the editor again.
+
+Chrome does not allow the editor on `chrome://` pages, the New Tab page, the Chrome Web Store, or the PDF viewer. There the toolbar icon shows a red exclamation mark instead; hover over it for the reason.
 
 ## Where files go
 

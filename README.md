@@ -58,10 +58,20 @@ https://somesite.com/whatever/page
 Each address is linked once per clip, including what is appended to it. Where the same address comes up again, only the text is written, followed by "(link above)":
 
 ```md
-[Some page](https://somesite.com/page1)
+[Some page](https://somesite.com/page1) is worth reading.
 
 More about it (link above)
 ```
+
+Links to the same address that directly follow each other, such as a picture and the title below it, become a single link around both:
+
+```md
+[![image](img/image-01.jpg) Some page](https://somesite.com/page1)
+```
+
+A link is always written on one line, since many Markdown viewers do not recognize links with blank lines in them. If a page has several blocks inside a link, they are separated by a space, and headings among them become bold text.
+
+They stay separate, with "(link above)", when they are in different list items or table cells, or when one of them is part of a sentence and the other is not.
 
 Addresses have to match exactly: `page1` and `page1#comments` are different links.
 

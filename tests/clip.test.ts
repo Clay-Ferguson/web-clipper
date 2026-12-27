@@ -63,9 +63,8 @@ describe('repeated links', () => {
   const E = 'https://e.com';
 
   it('writes only the text of a link to an address that was linked before', () => {
-    const c = clipAll(`<a href="${E}/1"><div><img src="/a.jpg"></div></a><p><a href="${E}/1">Link Description</a></p>`);
-    expect(linkImages(toMarkdown(c.root, 'n'), 'n', ['img/image-01.jpg'])).toBe(
-      `[\n\n![image](img/image-01.jpg)\n\n](${E}/1)\n\nLink Description (link above)\n`,
+    expect(md(`<p><a href="${E}/1">a</a></p><p>text</p><p><a href="${E}/1">Link Description</a></p>`)).toBe(
+      `[a](${E}/1)\n\ntext\n\nLink Description (link above)\n`,
     );
   });
   it('keeps the text around it, and links to other addresses', () => {
@@ -74,12 +73,12 @@ describe('repeated links', () => {
     );
   });
   it('puts the note on the last line of a link around blocks', () => {
-    const first = `<p><a href="${E}/1">a</a></p>`;
+    const first = `<p><a href="${E}/1">a</a> text</p>`;
     expect(md(`${first}<a href="${E}/1"><h3>Title</h3></a><p>next</p>`)).toBe(
-      `[a](${E}/1)\n\n### Title (link above)\n\nnext\n`,
+      `[a](${E}/1) text\n\n### Title (link above)\n\nnext\n`,
     );
     expect(md(`${first}<a href="${E}/1"><pre>x</pre></a><p>next</p>`)).toBe(
-      `[a](${E}/1)\n\n\`\`\`\nx\n\`\`\`\n\n(link above)\n\nnext\n`,
+      `[a](${E}/1) text\n\n\`\`\`\nx\n\`\`\`\n\n(link above)\n\nnext\n`,
     );
   });
   it('drops an empty link when a visible one has the same address', () => {
@@ -99,6 +98,85 @@ describe('repeated links', () => {
       `${E}/page  \nDATE\n\n[\n\n![a \\[1\\]](img/image-01.jpg)\n\n](${E}/1)\n\n[![b](${E}/b.png)](${E}/2 "title")\n\n` +
       `![c](${E}/c.png) [](${E}/3) [d](<${E}/4 5>) [e](${E}/1)`;
     expect(linkedUrls(file)).toEqual([`${E}/1`, `${E}/2`, `${E}/4 5`]);
+  });
+});
+
+describe('back-to-back links', () => {
+  const link = (content: string, path = '1') => `<a href="https://e.com/${path}">${content}</a>`;
+  const IMG = '<img src="/a.jpg">';
+  const PIC = '![image](img/1.jpg)';
+  const TO = '(https://e.com/1)';
+  const out = (html: string, linked: string[] = []) =>
+    linkImages(toMarkdown(clipAll(html).root, 'n', linked), 'n', ['img/1.jpg']);
+
+  it('puts a picture and the text below it in one link', () => {
+    const expected = `[${PIC} Link Description]${TO}\n`;
+    expect(out(`${link(`<div>${IMG}</div>`)}<p>${link('Link Description')}</p>`)).toBe(expected);
+    expect(out(`<div>${link(IMG)}</div><div>${link('Link Description')}</div>`)).toBe(expected);
+    expect(out(`<div>${link(IMG)}<p>${link('Link Description')}</p></div>`)).toBe(expected);
+  });
+  it('makes headings bold, and leaves the rest of a card outside the link', () => {
+    expect(out(`<div><div>${link(IMG)}</div><div><h3>${link('Title')}</h3><p>About it</p></div></div>`)).toBe(
+      `[${PIC} **Title**]${TO}\n\nAbout it\n`,
+    );
+    expect(out(`<h3>${link('Title')}</h3><p>${link('Read more')}</p>`)).toBe(
+      `[**Title** Read more]${TO}\n`,
+    );
+  });
+  it('writes any link on one line, with a space between the pieces', () => {
+    expect(out(link(`<div>${IMG}</div>`))).toBe(`[${PIC}]${TO}\n`);
+    expect(out(link(`${IMG}<span>Title</span>`))).toBe(`[${PIC} Title]${TO}\n`);
+    expect(out(link(`<div>One<br>two</div><p>three</p><ul><li>four</li><li>five</li></ul>`))).toBe(
+      `[One two three four five]${TO}\n`,
+    );
+    expect(out(link(`<h3><b>Title</b></h3><hr><pre>a\n  b</pre>`))).toBe(`[**Title** \`a b\`]${TO}\n`);
+    expect(out(link(`<table><tr><th>a</th><th>b</th></tr><tr><td>c</td><td>d</td></tr></table>`))).toBe(`[a b c d]${TO}\n`);
+    expect(out(`<a href="https://e.com/1" title="x\n\ny">a</a>`)).toBe(`[a](https://e.com/1 "x y")\n`);
+  });
+  it('puts a link around a heading inside the heading', () => {
+    expect(out(`${link('<div><h3>Title</h3></div>')}<p>text</p>`)).toBe(`### [Title]${TO}\n\ntext\n`);
+    expect(out(`<h3>${link('<div>Title</div>')}</h3>`)).toBe(`### [Title]${TO}\n`);
+  });
+  it('keeps links around blocks apart from what is around them', () => {
+    expect(out(`<div>${link('<div>a</div>')}${link('<div>b</div>', '2')}text</div>`)).toBe(
+      `[a]${TO}\n\n[b](https://e.com/2)\n\ntext\n`,
+    );
+    expect(out(`<ul><li>${link('<div>a</div><div>b</div>')}</li></ul>`)).toMatch(/^- +\[a b\]\(.*\)\n$/);
+  });
+  it('merges more than two', () => {
+    expect(out(`<div>${link(IMG)}</div><h3>${link('Title')}</h3><p>${link('More')}</p>`)).toBe(
+      `[${PIC} **Title** More]${TO}\n`,
+    );
+  });
+  it('stays on one line within a sentence', () => {
+    expect(out(`<p>See ${link('<b>this</b>')} ${link('page')}, ok</p>`)).toBe(`See [**this** page]${TO}, ok\n`);
+    expect(out(`<p>${link(IMG)}${link('Title')} by me</p>`)).toBe(`[${PIC} Title]${TO} by me\n`);
+    expect(out(`<p>${link('One')}${link('Two')}</p>`)).toBe(`[One Two]${TO}\n`);
+  });
+  it('merges past an empty link laid over the card', () => {
+    expect(out(`<div>${link(IMG)}${link('')}<h3>${link('Title')}</h3></div>`)).toBe(
+      `[${PIC} **Title**]${TO}\n`,
+    );
+  });
+  it('does not merge when something is in between or the address differs', () => {
+    expect(out(`<p>${link('a')}</p><hr><p>${link('b')}</p>`)).toBe(`[a]${TO}\n\n---\n\nb (link above)\n`);
+    expect(out(`<p>${link('a')} | ${link('b')}</p>`)).toBe(`[a]${TO} | b (link above)\n`);
+    expect(out(`<p>${link('a')} ${link('b', '2')} ${link('c')}</p>`)).toBe(
+      `[a]${TO} [b](https://e.com/2) c (link above)\n`,
+    );
+  });
+  it('does not pull a paragraph into a sentence, or merge items and cells', () => {
+    expect(out(`<p>See ${link('a')}</p><p>${link('b')}</p>`)).toBe(`See [a]${TO}\n\nb (link above)\n`);
+    expect(out(`<p>${link('a')}</p><p>${link('b')} is it</p>`)).toBe(`[a]${TO}\n\nb (link above) is it\n`);
+    expect(out(`<ul><li>${link('a')}</li><li>${link('b')}</li></ul>`)).toMatch(/^- +\[a\]\(.*\)\n- +b \(link above\)\n$/);
+    expect(out(`<table><tr><th>${link('a')}</th><th>${link('b')}</th></tr><tr><td>1</td><td>2</td></tr></table>`)).toContain(
+      `| [a]${TO} | b (link above) |`,
+    );
+  });
+  it('writes the note once when the merged link is itself a repeat', () => {
+    expect(out(`<div>${link(IMG)}</div><p>${link('Title')}</p>`, ['https://e.com/1'])).toBe(
+      `${PIC}\n\nTitle (link above)\n`,
+    );
   });
 });
 

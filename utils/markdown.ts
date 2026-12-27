@@ -1,6 +1,6 @@
 import TurndownService from 'turndown';
 import { strikethrough, tables, taskListItems } from '@joplin/turndown-plugin-gfm';
-import { isRepeatedLink, markRepeatedLinks, repeatedLink } from './links';
+import { isRepeatedLink, normalizeLinks, repeatedLink } from './links';
 import { imageToken } from './types';
 
 /**
@@ -11,7 +11,7 @@ export function toMarkdown(root: HTMLElement, nonce: string, linked: string[] = 
   root.querySelectorAll('pre').forEach(normalizeCodeBlock);
   // Innermost first, so a layout table is judged after the tables inside it.
   Array.from(root.querySelectorAll('table')).reverse().forEach(normalizeTable);
-  markRepeatedLinks(root, linked);
+  normalizeLinks(root, linked);
 
   const turndown = new TurndownService({
     headingStyle: 'atx',

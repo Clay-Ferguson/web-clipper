@@ -176,7 +176,7 @@ function standsAlone(element: HTMLElement): boolean {
 }
 
 /** Text, images and the like in document order, without the elements around them. */
-function visibleContent(node: Node): Node[] {
+export function visibleContent(node: Node): Node[] {
   if (node.nodeType === Node.TEXT_NODE) return node.textContent!.trim() ? [node] : [];
   if (node.nodeType !== Node.ELEMENT_NODE) return [];
   const element = node as HTMLElement;
@@ -184,7 +184,7 @@ function visibleContent(node: Node): Node[] {
   return Array.from(element.childNodes).flatMap(visibleContent);
 }
 
-function isBlock(node: Node): boolean {
+export function isBlock(node: Node): boolean {
   if (node.nodeType !== Node.ELEMENT_NODE) return false;
   return (node as Element).matches(BLOCK) || !!(node as Element).querySelector(BLOCK);
 }

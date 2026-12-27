@@ -1,3 +1,4 @@
+import { trimTypedLineStarts } from '@/utils/line-starts';
 import { toMarkdown } from '@/utils/markdown';
 import { copySelection, selectedFieldText } from '@/utils/selection';
 import type { ClipImage, ClipResult } from '@/utils/types';
@@ -7,7 +8,7 @@ export default defineUnlistedScript(async (): Promise<ClipResult | null> => {
   const nonce = crypto.getRandomValues(new Uint32Array(1))[0]!.toString(36);
 
   const fieldText = selectedFieldText(document.activeElement);
-  if (fieldText.trim()) return { markdown: fieldText.trimEnd() + '\n', nonce, images: [] };
+  if (fieldText.trim()) return { markdown: trimTypedLineStarts(fieldText.trimEnd()) + '\n', nonce, images: [] };
 
   const selection = window.getSelection();
   const content = selection && copySelection(selection);

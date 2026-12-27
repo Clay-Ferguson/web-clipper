@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { linkImages } from '@/utils/assemble';
 import { linkedUrls } from '@/utils/links';
+import { trimTypedLineStarts } from '@/utils/line-starts';
 import { toMarkdown } from '@/utils/markdown';
 import { copySelection, selectedFieldText } from '@/utils/selection';
 
@@ -30,16 +31,16 @@ beforeEach(() => {
 
 describe('markdown', () => {
   it('converts headings, emphasis and absolute links', () => {
-    expect(md('<h2>Title</h2><p>Some <b>bold</b>, <i>it</i> <del>old</del> <a href="/x?a=1">link</a></p>')).toBe(
-      '## Title\n\nSome **bold**, *it* ~~old~~ [link](https://localhost:3000/x?a=1)\n',
+    expect(md('<h2>A title</h2><p>Some <b>bold</b>, <i>it</i> <del>old</del> <a href="/x?a=1">link</a></p>')).toBe(
+      '## A title\n\nSome **bold**, *it* ~~old~~ [link](https://localhost:3000/x?a=1)\n',
     );
   });
   it('drops script links, scripts, hidden elements and buttons', () => {
     expect(md('<p>a <a href="javascript:x()">b</a></p><script>bad()</script><p style="display:none">hid</p><button>Copy</button>')).toBe('a b\n');
   });
   it('converts nested and task lists', () => {
-    const out = md('<ul><li>one<ul><li>two</li></ul></li><li><input type="checkbox" checked> done</li></ul>');
-    expect(out).toMatch(/^- +one\n +- +two\n- +\[x\] +done\n$/);
+    const out = md('<ul><li>number one<ul><li>number two</li></ul></li><li><input type="checkbox" checked> all done</li></ul>');
+    expect(out).toMatch(/^- +number one\n +- +number two\n- +\[x\] +all done\n$/);
   });
   it('converts tables, including lists and pipes in cells', () => {
     const out = md('<table><thead><tr><th>A</th><th>B</th></tr></thead><tbody>\n<tr>\n<td>x|y</td>\n<td><ul><li>p</li><li>q</li></ul></td>\n</tr></tbody></table>');
@@ -49,8 +50,8 @@ describe('markdown', () => {
     expect(out).not.toContain('<table');
   });
   it('unwraps layout tables but keeps the data table inside', () => {
-    const out = md('<table><tr><td>Nav</td><td><table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table></td></tr></table>');
-    expect(out).toMatch(/^Nav\n\n\| A/);
+    const out = md('<table><tr><td>Navigation</td><td><table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table></td></tr></table>');
+    expect(out).toMatch(/^Navigation\n\n\| A/);
     expect(out).toContain('| 1   | 2   |');
   });
   it('fences highlighted code and keeps its language and line breaks', () => {
@@ -59,12 +60,85 @@ describe('markdown', () => {
   });
 });
 
+describe('short lines', () => {
+  it('leaves out lines with fewer than 6 characters, not counting spaces', () => {
+    expect(md('<div>A long comment</div><div>Reply</div><p>2 h</p><p>a b c d e</p><p>123456</p>')).toBe('A long comment\n\n123456\n');
+    expect(md('<p>A long comment</p><ul><li>Like</li><li>Reply</li></ul><h3>FAQ</h3>')).toBe('A long comment\n');
+    expect(md('<div><div>A long comment</div>Reply<div>Another comment</div>2h</div>')).toBe('A long comment\n\nAnother comment\n');
+  });
+  it('goes by the text of a link, not its address', () => {
+    expect(md('<div>A long comment</div><div><a href="https://e.com/comment/1">2h</a></div>')).toBe('A long comment\n');
+  });
+  it('does not take a link that was left out for the one above', () => {
+    expect(md('<div><a href="https://e.com/1">2h</a></div><p>A comment</p><p><a href="https://e.com/1">Some page</a></p>')).toBe(
+      'A comment\n\n[Some page](https://e.com/1)\n',
+    );
+  });
+  it('keeps short words within a line', () => {
+    expect(md('<p>Do <b>not</b> <a href="https://e.com/1">do</a> it</p>')).toBe('Do **not** [do](https://e.com/1) it\n');
+  });
+  it('keeps pictures, tables and code', () => {
+    expect(linkImages(md('<p>A comment</p><p><img src="/a.png"> hi</p>'), 'n', ['a.png'])).toBe('A comment\n\n![image](a.png) hi\n');
+    expect(md('<p>A comment</p><pre>ls</pre>')).toBe('A comment\n\n```\nls\n```\n');
+    expect(md('<p>A comment</p><table><tr><th>A</th><th>B</th></tr></table>')).toContain('| A   | B   |');
+  });
+  it('keeps a short list item that has a list below it', () => {
+    expect(md('<ul><li>Fruit<ul><li>Red apples</li><li>Figs</li></ul></li></ul>')).toMatch(/^- +Fruit\n +- +Red apples\n$/);
+  });
+  it('counts an emoji as one character', () => {
+    expect(md('<p>A comment</p><p>👍👍👍</p>')).toBe('A comment\n');
+  });
+  it('keeps everything when only short lines were selected', () => {
+    expect(md('<p>Yes</p><p>No</p>')).toBe('Yes\n\nNo\n');
+  });
+});
+
+describe('line starts', () => {
+  const NBSP = '&nbsp;'.repeat(5);
+
+  it('never starts a line of text with white space', () => {
+    expect(md(`<p>${NBSP} First line<br>${NBSP}second line<br>\u200b\u2003 third line</p>`)).toBe(
+      'First line  \nsecond line  \nthird line\n',
+    );
+    expect(md(`<div>First line</div><span> <span> ${NBSP} <div>  Second line</div></span></span>`)).toBe('First line\n\nSecond line\n');
+  });
+  it('does so inside lists and quotes, which keep their own indentation', () => {
+    expect(md(`<ul><li>First line<br>${NBSP}second line<ul><li>${NBSP}nested item<p>${NBSP}more of it</p></li></ul></li></ul>`)).toBe(
+      '-   First line  \n    second line\n    -   nested item\n\n        more of it\n',
+    );
+    expect(md(`<ol start="9"><li>${NBSP}item nine</li><li>item ten<br>${NBSP}goes on</li></ol>`)).toBe(
+      '9.  item nine\n10.  item ten  \n     goes on\n',
+    );
+    expect(md(`<blockquote>First line<br>${NBSP}second line</blockquote>`)).toBe('> First line  \n> second line\n');
+  });
+  it('keeps the indentation of code, also in a list', () => {
+    expect(md('<pre>  if x:\n    y\n\n\tz</pre>')).toBe('```\n  if x:\n    y\n\n\tz\n```\n');
+    expect(md('<ul><li>An example<pre>if x:\n    y\n\tz</pre></li></ul>')).toBe(
+      '-   An example\n\n    ```\n    if x:\n        y\n    \tz\n    ```\n',
+    );
+  });
+  it('leaves no space where an image could not be kept', () => {
+    const IMG = '<img src="/a.png">';
+    const out = (html: string) => linkImages(md(html), 'n', [null]);
+    expect(out(`<p>${IMG} Some text</p>`)).toBe('Some text\n');
+    expect(out(`<p>${IMG}<br>${NBSP}Some text</p>`)).toBe('Some text\n');
+    expect(out(`<p>Before</p><p><a href="https://e.com/1">${IMG} Some text</a></p>`)).toBe('Before\n\n[Some text](https://e.com/1)\n');
+    expect(out(`<ul><li>${IMG}<div>Some text</div></li></ul>`)).toBe('-   Some text\n');
+    expect(out(`<ul><li>${IMG}</li><li>Next item</li></ul>`)).toBe('-   \n-   Next item\n');
+  });
+  it('handles text typed as Markdown', () => {
+    expect(trimTypedLineStarts('  a\n\tb\n- c\n  - d\n\n    e\nf\n    g\n```\n  h\n```\n  i')).toBe(
+      'a\nb\n- c\n  - d\n\n    e\nf\ng\n```\n  h\n```\ni',
+    );
+  });
+});
+
 describe('repeated links', () => {
   const E = 'https://e.com';
 
   it('writes only the text of a link to an address that was linked before', () => {
-    expect(md(`<p><a href="${E}/1">a</a></p><p>text</p><p><a href="${E}/1">Link Description</a></p>`)).toBe(
-      `[a](${E}/1)\n\ntext\n\nLink Description (link above)\n`,
+    expect(md(`<p><a href="${E}/1">first link</a></p><p>some text</p><p><a href="${E}/1">Link Description</a></p>`)).toBe(
+      `[first link](${E}/1)\n\nsome text\n\nLink Description (link above)\n`,
     );
   });
   it('keeps the text around it, and links to other addresses', () => {
@@ -73,12 +147,12 @@ describe('repeated links', () => {
     );
   });
   it('puts the note on the last line of a link around blocks', () => {
-    const first = `<p><a href="${E}/1">a</a> text</p>`;
-    expect(md(`${first}<a href="${E}/1"><h3>Title</h3></a><p>next</p>`)).toBe(
-      `[a](${E}/1) text\n\n### Title (link above)\n\nnext\n`,
+    const first = `<p><a href="${E}/1">a</a> some text</p>`;
+    expect(md(`${first}<a href="${E}/1"><h3>A title</h3></a><p>next line</p>`)).toBe(
+      `[a](${E}/1) some text\n\n### A title (link above)\n\nnext line\n`,
     );
-    expect(md(`${first}<a href="${E}/1"><pre>x</pre></a><p>next</p>`)).toBe(
-      `[a](${E}/1) text\n\n\`\`\`\nx\n\`\`\`\n\n(link above)\n\nnext\n`,
+    expect(md(`${first}<a href="${E}/1"><pre>x</pre></a><p>next line</p>`)).toBe(
+      `[a](${E}/1) some text\n\n\`\`\`\nx\n\`\`\`\n\n(link above)\n\nnext line\n`,
     );
   });
   it('drops an empty link when a visible one has the same address', () => {
@@ -86,7 +160,7 @@ describe('repeated links', () => {
     expect(md(`<p>x <a href="${E}/1"></a></p>`)).toBe(`x[](${E}/1)\n`);
   });
   it('ignores links in code blocks, which are not written as links', () => {
-    expect(md(`<pre><a href="${E}/1">x</a></pre><p><a href="${E}/1">y</a></p>`)).toContain(`[y](${E}/1)`);
+    expect(md(`<pre><a href="${E}/1">x</a></pre><p><a href="${E}/1">the link</a></p>`)).toContain(`[the link](${E}/1)`);
   });
   it('does not repeat links the file already has', () => {
     const first = md(`<p><a href="${E}/a_(b)?c=1&d=2">a</a></p>`);
@@ -126,20 +200,20 @@ describe('back-to-back links', () => {
     expect(out(`<div>${link(IMG)}<p>${link('Link Description')}</p></div>`)).toBe(expected);
   });
   it('makes headings bold, and leaves the rest of a card outside the link', () => {
-    expect(out(`<div><div>${link(IMG)}</div><div><h3>${link('Title')}</h3><p>About it</p></div></div>`)).toBe(
-      `[${PIC} **Title**]${TO}\n\nAbout it\n`,
+    expect(out(`<div><div>${link(IMG)}</div><div><h3>${link('A title')}</h3><p>About it</p></div></div>`)).toBe(
+      `[${PIC} **A title**]${TO}\n\nAbout it\n`,
     );
-    expect(out(`<h3>${link('Title')}</h3><p>${link('Read more')}</p>`)).toBe(
-      `[**Title** Read more]${TO}\n`,
+    expect(out(`<h3>${link('A title')}</h3><p>${link('Read more')}</p>`)).toBe(
+      `[**A title** Read more]${TO}\n`,
     );
   });
   it('writes any link on one line, with a space between the pieces', () => {
     expect(out(link(`<div>${IMG}</div>`))).toBe(`[${PIC}]${TO}\n`);
-    expect(out(link(`${IMG}<span>Title</span>`))).toBe(`[${PIC} Title]${TO}\n`);
-    expect(out(link(`<div>One<br>two</div><p>three</p><ul><li>four</li><li>five</li></ul>`))).toBe(
-      `[One two three four five]${TO}\n`,
+    expect(out(link(`${IMG}<span>A title</span>`))).toBe(`[${PIC} A title]${TO}\n`);
+    expect(out(link(`<div>Number<br>one</div><p>number two</p><ul><li>number three</li><li>number four</li></ul>`))).toBe(
+      `[Number one number two number three number four]${TO}\n`,
     );
-    expect(out(link(`<h3><b>Title</b></h3><hr><pre>a\n  b</pre>`))).toBe(`[**Title** \`a b\`]${TO}\n`);
+    expect(out(link(`<h3><b>A title</b></h3><hr><pre>a\n  b</pre>`))).toBe(`[**A title** \`a b\`]${TO}\n`);
     expect(out(link(`<table><tr><th>a</th><th>b</th></tr><tr><td>c</td><td>d</td></tr></table>`))).toBe(`[a b c d]${TO}\n`);
     expect(out(`<a href="https://e.com/1" title="x\n\ny">a</a>`)).toBe(`[a](https://e.com/1 "x y")\n`);
   });
@@ -154,8 +228,8 @@ describe('back-to-back links', () => {
     expect(out(`<ul><li>${link('<div>a</div><div>b</div>')}</li></ul>`)).toMatch(/^- +\[a b\]\(.*\)\n$/);
   });
   it('merges more than two', () => {
-    expect(out(`<div>${link(IMG)}</div><h3>${link('Title')}</h3><p>${link('More')}</p>`)).toBe(
-      `[${PIC} **Title** More]${TO}\n`,
+    expect(out(`<div>${link(IMG)}</div><h3>${link('A title')}</h3><p>${link('Read more')}</p>`)).toBe(
+      `[${PIC} **A title** Read more]${TO}\n`,
     );
   });
   it('stays on one line within a sentence', () => {
@@ -164,8 +238,8 @@ describe('back-to-back links', () => {
     expect(out(`<p>${link('One')}${link('Two')}</p>`)).toBe(`[One Two]${TO}\n`);
   });
   it('merges past an empty link laid over the card', () => {
-    expect(out(`<div>${link(IMG)}${link('')}<h3>${link('Title')}</h3></div>`)).toBe(
-      `[${PIC} **Title**]${TO}\n`,
+    expect(out(`<div>${link(IMG)}${link('')}<h3>${link('A title')}</h3></div>`)).toBe(
+      `[${PIC} **A title**]${TO}\n`,
     );
   });
   it('does not merge when something is in between or the address differs', () => {
@@ -184,17 +258,17 @@ describe('back-to-back links', () => {
     );
   });
   it('writes the note once when the merged link is itself a repeat', () => {
-    expect(out(`<div>${link(IMG)}</div><p>${link('Title')}</p>`, ['https://e.com/1'])).toBe(
-      `${PIC}\n\nTitle (link above)\n`,
+    expect(out(`<div>${link(IMG)}</div><p>${link('A title')}</p>`, ['https://e.com/1'])).toBe(
+      `${PIC}\n\nA title (link above)\n`,
     );
   });
 });
 
 describe('partial selections', () => {
   it('cuts text at the selection edges', () => {
-    document.body.innerHTML = '<p id="a">Hello world</p><p id="b">Second line</p>';
+    document.body.innerHTML = '<p id="a">Hello worlds</p><p id="b">Second line</p>';
     const c = select([text('#a'), 6], [text('#b'), 6])!;
-    expect(toMarkdown(c.root, 'n')).toBe('world\n\nSecond\n');
+    expect(toMarkdown(c.root, 'n')).toBe('worlds\n\nSecond\n');
   });
   it('keeps code block, link and heading context', () => {
     document.body.innerHTML = '<pre id="a">x = 1\ny = 2\n</pre><a id="b" href="https://e.com/">some link</a><h3 id="c">Head line</h3>';

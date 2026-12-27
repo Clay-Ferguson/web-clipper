@@ -1,6 +1,8 @@
 import TurndownService from 'turndown';
 import { strikethrough, tables, taskListItems } from '@joplin/turndown-plugin-gfm';
+import { indentRest, protectLineStarts, restoreLineStarts, trimLineStarts } from './line-starts';
 import { isRepeatedLink, normalizeLinks, repeatedLink } from './links';
+import { removeShortLines } from './short-lines';
 import { imageToken } from './types';
 
 /**
@@ -11,7 +13,12 @@ export function toMarkdown(root: HTMLElement, nonce: string, linked: string[] = 
   root.querySelectorAll('pre').forEach(normalizeCodeBlock);
   // Innermost first, so a layout table is judged after the tables inside it.
   Array.from(root.querySelectorAll('table')).reverse().forEach(normalizeTable);
+  // Before the links, so that "(link above)" cannot refer to one that was left out.
+  removeShortLines(root);
   normalizeLinks(root, linked);
+  root.querySelectorAll('pre > code').forEach((code) => {
+    code.textContent = protectLineStarts(code.textContent!);
+  });
 
   const turndown = new TurndownService({
     headingStyle: 'atx',
@@ -33,7 +40,26 @@ export function toMarkdown(root: HTMLElement, nonce: string, linked: string[] = 
     filter: (node) => isRepeatedLink(node),
     replacement: repeatedLink,
   });
-  return turndown.turndown(root).trim() + '\n';
+  // As Turndown writes these, but without stray spaces at the start of the lines in them.
+  turndown.addRule('listItem', {
+    filter: 'li',
+    replacement: (content, node) => {
+      const list = node.parentNode as HTMLElement;
+      const number = Number(list.getAttribute('start') ?? 1) + Array.from(list.children).indexOf(node as HTMLElement);
+      const prefix = list.nodeName === 'OL' ? `${number}.  ` : '-   ';
+      const text = trimLineStarts(content).replace(/^\n+|\n+$/g, '');
+      const end = (/\n$/.test(content) ? '\n' : '') + (node.nextSibling ? '\n' : '');
+      return prefix + indentRest(text, prefix.length) + end;
+    },
+  });
+  turndown.addRule('blockquote', {
+    filter: 'blockquote',
+    replacement: (content) => {
+      const text = trimLineStarts(content).replace(/^\n+|\n+$/g, '');
+      return `\n\n${text.replace(/^/gm, '> ')}\n\n`;
+    },
+  });
+  return restoreLineStarts(trimLineStarts(turndown.turndown(root)).trim()) + '\n';
 }
 
 /** Turndown only fences <pre><code>, and highlighters fill it with markup. */

@@ -53,6 +53,14 @@ https://somesite.com/whatever/page
 2026-11-29 03:04:05 PM
 ```
 
+## Short lines
+
+Lines with fewer than 6 characters, not counting spaces, are left out, such as the "Reply" and "2h" that social media pages are full of. This goes for headings and list items too. Short words within a longer line are kept, and so are pictures, tables and code blocks. If you select nothing but short lines, they are all kept.
+
+## Spaces at the start of a line
+
+Markdown shows a line that starts with several spaces or a tab as code, so these are removed from every line of text. Only nested lists and code blocks are indented. This includes text clipped from a text field, so code selected there loses its indentation unless it is between ` ``` ` lines.
+
 ## Links
 
 Each address is linked once per clip, including what is appended to it. Where the same address comes up again, only the text is written, followed by "(link above)":

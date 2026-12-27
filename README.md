@@ -57,6 +57,8 @@ https://somesite.com/whatever/page
 
 Images already loaded by the page are taken from the browser's memory (`chrome.pageCapture`). Any that are not are downloaded once. If that fails too, the Markdown links to the original URL.
 
+An image that is already in the clip's `img` folder is not saved again: the Markdown links to the existing file, also when it comes from an appended selection or another address. Only exact copies count, so the same picture in another size or format is saved separately, and so is the same image in another clip.
+
 To see where each image came from, open `chrome://extensions`, click **service worker** on the extension's card, and look at the console after clipping.
 
 ## Limits

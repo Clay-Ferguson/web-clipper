@@ -1,3 +1,5 @@
+import type { SavedFile } from './save';
+
 /**
  * What the extension remembers about the file it last created or appended to.
  * The text is kept because extensions cannot read files back or append to them:
@@ -13,6 +15,11 @@ export interface LastClip {
   markdown: string;
   /** Number for the next image, so that appended images do not reuse a name. */
   nextImage: number;
+  /**
+   * Images in the img folder by content hash, so that none is saved twice.
+   * Missing from clips saved before the extension kept track of this.
+   */
+  images?: Record<string, SavedFile>;
   /** Chrome's id of the download that wrote the file. */
   downloadId: number;
 }

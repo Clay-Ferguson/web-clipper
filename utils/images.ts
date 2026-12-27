@@ -66,6 +66,13 @@ export function extensionFor(data: ImageData64): string | undefined {
   return EXTENSIONS[data.mime];
 }
 
+/** SHA-256 of the image's bytes, the same as `sha256sum` gives for the saved file. */
+export async function hashImage(data: ImageData64): Promise<string> {
+  const bytes = Uint8Array.from(atob(data.base64), (c) => c.charCodeAt(0));
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  return Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 /** Servers often mislabel images, so trust the content over the header. */
 export function sniff(b: Uint8Array): string | null {
   const ascii = (from: number, to: number) => String.fromCharCode(...b.subarray(from, to));

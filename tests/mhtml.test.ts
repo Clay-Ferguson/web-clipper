@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { bytesToBase64 } from '@/utils/base64';
-import { resolveImage, sniff } from '@/utils/images';
+import { hashImage, resolveImage, sniff } from '@/utils/images';
 import { readMhtmlImages } from '@/utils/mhtml';
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
@@ -65,5 +65,13 @@ describe('resolveImage', () => {
     expect(sniff(PNG)).toBe('image/png');
     expect(sniff(new TextEncoder().encode('RIFF1234WEBP'))).toBe('image/webp');
     expect(sniff(new TextEncoder().encode('<html>'))).toBeNull();
+  });
+});
+
+describe('hashImage', () => {
+  it('is the SHA-256 of the image bytes', async () => {
+    expect(await hashImage({ mime: 'image/png', base64: btoa('abc') })).toBe(
+      'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+    );
   });
 });

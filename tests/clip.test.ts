@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { linkImages } from '@/utils/assemble';
+import { linkedUrls } from '@/utils/links';
 import { toMarkdown } from '@/utils/markdown';
 import { copySelection, selectedFieldText } from '@/utils/selection';
 
@@ -55,6 +56,49 @@ describe('markdown', () => {
   it('fences highlighted code and keeps its language and line breaks', () => {
     expect(md('<pre class="language-js"><span>let a</span> = 1;\n<b>b()</b></pre>')).toBe('```js\nlet a = 1;\nb()\n```\n');
     expect(md('<pre><code><div>one</div><div>two</div></code></pre>')).toBe('```\none\ntwo\n```\n');
+  });
+});
+
+describe('repeated links', () => {
+  const E = 'https://e.com';
+
+  it('writes only the text of a link to an address that was linked before', () => {
+    const c = clipAll(`<a href="${E}/1"><div><img src="/a.jpg"></div></a><p><a href="${E}/1">Link Description</a></p>`);
+    expect(linkImages(toMarkdown(c.root, 'n'), 'n', ['img/image-01.jpg'])).toBe(
+      `[\n\n![image](img/image-01.jpg)\n\n](${E}/1)\n\nLink Description (link above)\n`,
+    );
+  });
+  it('keeps the text around it, and links to other addresses', () => {
+    expect(md(`<p><a href="${E}/1">a</a>, <a href="${E}/1">b</a> and <a href="${E}/1#c">c</a>.</p>`)).toBe(
+      `[a](${E}/1), b (link above) and [c](${E}/1#c).\n`,
+    );
+  });
+  it('puts the note on the last line of a link around blocks', () => {
+    const first = `<p><a href="${E}/1">a</a></p>`;
+    expect(md(`${first}<a href="${E}/1"><h3>Title</h3></a><p>next</p>`)).toBe(
+      `[a](${E}/1)\n\n### Title (link above)\n\nnext\n`,
+    );
+    expect(md(`${first}<a href="${E}/1"><pre>x</pre></a><p>next</p>`)).toBe(
+      `[a](${E}/1)\n\n\`\`\`\nx\n\`\`\`\n\n(link above)\n\nnext\n`,
+    );
+  });
+  it('drops an empty link when a visible one has the same address', () => {
+    expect(md(`<div><a href="${E}/1"></a><p><a href="${E}/1">Title</a></p><a href="${E}/1"> </a></div>`)).toBe(`[Title](${E}/1)\n`);
+    expect(md(`<p>x <a href="${E}/1"></a></p>`)).toBe(`x[](${E}/1)\n`);
+  });
+  it('ignores links in code blocks, which are not written as links', () => {
+    expect(md(`<pre><a href="${E}/1">x</a></pre><p><a href="${E}/1">y</a></p>`)).toContain(`[y](${E}/1)`);
+  });
+  it('does not repeat links the file already has', () => {
+    const first = md(`<p><a href="${E}/a_(b)?c=1&d=2">a</a></p>`);
+    const { root } = clipAll(`<p><a href="${E}/a_(b)?c=1&d=2">again</a> <a href="${E}/new">new</a></p>`);
+    expect(toMarkdown(root, 'n', linkedUrls(first))).toBe(`again (link above) [new](${E}/new)\n`);
+  });
+  it('finds the links in a file, but not images, empty links or plain addresses', () => {
+    const file =
+      `${E}/page  \nDATE\n\n[\n\n![a \\[1\\]](img/image-01.jpg)\n\n](${E}/1)\n\n[![b](${E}/b.png)](${E}/2 "title")\n\n` +
+      `![c](${E}/c.png) [](${E}/3) [d](<${E}/4 5>) [e](${E}/1)`;
+    expect(linkedUrls(file)).toEqual([`${E}/1`, `${E}/2`, `${E}/4 5`]);
   });
 });
 

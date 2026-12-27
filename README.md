@@ -53,6 +53,18 @@ https://somesite.com/whatever/page
 2026-11-29 03:04:05 PM
 ```
 
+## Links
+
+Each address is linked once per clip, including what is appended to it. Where the same address comes up again, only the text is written, followed by "(link above)":
+
+```md
+[Some page](https://somesite.com/page1)
+
+More about it (link above)
+```
+
+Addresses have to match exactly: `page1` and `page1#comments` are different links.
+
 ## Images
 
 Images already loaded by the page are taken from the browser's memory (`chrome.pageCapture`). Any that are not are downloaded once. If that fails too, the Markdown links to the original URL.

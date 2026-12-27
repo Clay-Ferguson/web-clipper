@@ -14,6 +14,14 @@ export interface ClipResult {
   images: ClipImage[];
 }
 
+declare global {
+  /**
+   * Set by the background worker before it injects clip.js, which cannot be given
+   * arguments: the addresses already linked in the file that is appended to.
+   */
+  var webClipperLinkedUrls: string[] | undefined;
+}
+
 /** What was saved, for the message shown to the user. */
 export interface SaveReport {
   /** Path of the Markdown file, relative to Downloads. */

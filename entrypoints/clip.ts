@@ -13,7 +13,7 @@ export default defineUnlistedScript(async (): Promise<ClipResult | null> => {
   const content = selection && copySelection(selection);
   if (!content) return null;
 
-  const markdown = toMarkdown(content.root, nonce);
+  const markdown = toMarkdown(content.root, nonce, globalThis.webClipperLinkedUrls);
   await Promise.all(content.images.map(inlineBlob));
   return { markdown, nonce, images: content.images };
 });

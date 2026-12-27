@@ -1,12 +1,17 @@
 import TurndownService from 'turndown';
 import { strikethrough, tables, taskListItems } from '@joplin/turndown-plugin-gfm';
+import { isRepeatedLink, markRepeatedLinks, repeatedLink } from './links';
 import { imageToken } from './types';
 
-/** Converts content copied by selection.ts. Changes `root`. */
-export function toMarkdown(root: HTMLElement, nonce: string): string {
+/**
+ * Converts content copied by selection.ts. Changes `root`.
+ * `linked` lists addresses the file already has links to, which are not repeated.
+ */
+export function toMarkdown(root: HTMLElement, nonce: string, linked: string[] = []): string {
   root.querySelectorAll('pre').forEach(normalizeCodeBlock);
   // Innermost first, so a layout table is judged after the tables inside it.
   Array.from(root.querySelectorAll('table')).reverse().forEach(normalizeTable);
+  markRepeatedLinks(root, linked);
 
   const turndown = new TurndownService({
     headingStyle: 'atx',
@@ -23,6 +28,10 @@ export function toMarkdown(root: HTMLElement, nonce: string): string {
       const alt = img.alt.replace(/\s+/g, ' ').trim().replace(/[\\[\]]/g, '\\$&');
       return `![${alt}](${imageToken(nonce, Number(img.dataset.clip))})`;
     },
+  });
+  turndown.addRule('repeatedLink', {
+    filter: (node) => isRepeatedLink(node),
+    replacement: repeatedLink,
   });
   return turndown.turndown(root).trim() + '\n';
 }

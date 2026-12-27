@@ -1,6 +1,7 @@
 import { appendToLastClip, rewriteLastClip, writeNewClip } from '@/utils/clip-writer';
 import { showEditor, type IconPixels, type SaveLastClipMessage } from '@/utils/editor';
 import { resolveImage, type ResolvedImage } from '@/utils/images';
+import { linkedUrls } from '@/utils/links';
 import { readMhtmlImages } from '@/utils/mhtml';
 import { clipHeader, timestamp } from '@/utils/naming';
 import { getLastClip } from '@/utils/last-clip';
@@ -136,7 +137,9 @@ async function showFailure(tabId: number | undefined, title: string, error: unkn
 async function clipTab(tab: Tab, mode: Mode): Promise<SaveReport> {
   if (tab.id === undefined) throw new Error('No page to clip.');
   const tabId = tab.id;
-  const clip = await readSelection(tabId);
+  // Taken from the text itself, so that a link removed in the editor no longer counts.
+  const linked = mode === 'append' ? linkedUrls((await getLastClip())?.markdown ?? '') : [];
+  const clip = await readSelection(tabId, linked);
   const url = tab.url ?? '';
 
   const resolved = await resolveImages(clip.images, tabId, url);
@@ -149,7 +152,7 @@ async function clipTab(tab: Tab, mode: Mode): Promise<SaveReport> {
   return withSaving(() => writeNewClip(clip, resolved, folder, timestamp(date), header));
 }
 
-async function readSelection(tabId: number): Promise<ClipResult> {
+async function readSelection(tabId: number, linked: string[]): Promise<ClipResult> {
   // Cheap check in every frame, so the converter is injected into one frame only.
   const probes = await browser.scripting
     .executeScript({
@@ -170,6 +173,14 @@ async function readSelection(tabId: number): Promise<ClipResult> {
   const frame = found.find((p) => p.result!.focused) ?? found[0];
   if (!frame) throw new Error('Nothing is selected.');
 
+  // Always set, since an earlier clip of the same page may have left its own list.
+  await browser.scripting.executeScript({
+    target: { tabId, frameIds: [frame.frameId] },
+    func: (urls: string[]) => {
+      globalThis.webClipperLinkedUrls = urls;
+    },
+    args: [linked],
+  });
   const [injection] = await browser.scripting.executeScript({
     target: { tabId, frameIds: [frame.frameId] },
     files: ['/clip.js'],

@@ -15,12 +15,16 @@ const HEADING = 'h1, h2, h3, h4, h5, h6';
  * one, and any other link to an address that was already linked, in this selection or in
  * the file it is added to (`linked`), is marked to be written as text. What is left to be
  * written as a link gets to be on one line. Changes `root`.
+ *
+ * All links are made https first, as pages with content from many people often have the
+ * same address both ways. `linked` may still have http links, from before this was done.
  */
 export function normalizeLinks(root: HTMLElement, linked: Iterable<string>): void {
-  removeEmptyLinks(root, new Set(linked));
+  for (const link of linksIn(root)) link.setAttribute('href', toHttps(url(link)));
+  const seen = new Set(Array.from(linked, toHttps));
+  removeEmptyLinks(root, seen);
   mergeAdjacentLinks(root);
 
-  const seen = new Set(linked);
   for (const link of linksIn(root)) {
     if (seen.has(url(link))) link.dataset[REPEATED] = '';
     else putOnOneLine(link);
@@ -191,6 +195,7 @@ function linkAround(node: Node): HTMLElement | null {
 }
 
 const linksIn = (root: HTMLElement) => Array.from(root.querySelectorAll<HTMLElement>(LINK));
+const toHttps = (address: string) => address.replace(/^http:/i, 'https:');
 const url = (link: HTMLElement) => link.getAttribute('href')!;
 const isEmpty = (link: HTMLElement) => !link.textContent?.trim() && !link.querySelector('img');
 

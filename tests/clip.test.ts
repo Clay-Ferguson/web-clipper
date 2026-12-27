@@ -31,7 +31,7 @@ beforeEach(() => {
 describe('markdown', () => {
   it('converts headings, emphasis and absolute links', () => {
     expect(md('<h2>Title</h2><p>Some <b>bold</b>, <i>it</i> <del>old</del> <a href="/x?a=1">link</a></p>')).toBe(
-      '## Title\n\nSome **bold**, *it* ~~old~~ [link](http://localhost:3000/x?a=1)\n',
+      '## Title\n\nSome **bold**, *it* ~~old~~ [link](https://localhost:3000/x?a=1)\n',
     );
   });
   it('drops script links, scripts, hidden elements and buttons', () => {
@@ -92,6 +92,16 @@ describe('repeated links', () => {
     const first = md(`<p><a href="${E}/a_(b)?c=1&d=2">a</a></p>`);
     const { root } = clipAll(`<p><a href="${E}/a_(b)?c=1&d=2">again</a> <a href="${E}/new">new</a></p>`);
     expect(toMarkdown(root, 'n', linkedUrls(first))).toBe(`again (link above) [new](${E}/new)\n`);
+  });
+  it('treats http and https as the same address, and always writes https', () => {
+    const http = 'http://e.com/1';
+    expect(md(`<p><a href="${http}">a</a>, <a href="${E}/1">b</a>, <a href="${http}">c</a></p>`)).toBe(
+      `[a](${E}/1), b (link above), c (link above)\n`,
+    );
+    expect(md(`<p><a href="${http}">a</a></p><p><a href="${E}/1">b</a></p>`)).toBe(`[a b](${E}/1)\n`);
+    expect(md(`<p><a href="${http}?to=http://x.com/">${http}</a></p>`)).toBe(`[${http}](${E}/1?to=http://x.com/)\n`);
+    const { root } = clipAll(`<p><a href="${E}/1">again</a></p>`);
+    expect(toMarkdown(root, 'n', linkedUrls(`[old](${http})`))).toBe('again (link above)\n');
   });
   it('finds the links in a file, but not images, empty links or plain addresses', () => {
     const file =
@@ -225,7 +235,7 @@ describe('images', () => {
     expect(c.images.map((i) => i.url)).toEqual(['http://localhost:3000/a.png', 'http://localhost:3000/b.png']);
     const out = linkImages(toMarkdown(c.root, 'n'), 'n', ['image-01.png', 'https://e.com/b(1).png']);
     expect(out).toBe(
-      '![A \\[1\\]](image-01.png)![again](image-01.png)[![image](https://e.com/b%281%29.png)](http://localhost:3000/b)\n',
+      '![A \\[1\\]](image-01.png)![again](image-01.png)[![image](https://e.com/b%281%29.png)](https://localhost:3000/b)\n',
     );
   });
   it('removes images that could not be kept', () => {

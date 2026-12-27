@@ -73,7 +73,7 @@ A link is always written on one line, since many Markdown viewers do not recogni
 
 They stay separate, with "(link above)", when they are in different list items or table cells, or when one of them is part of a sentence and the other is not.
 
-Addresses have to match exactly: `page1` and `page1#comments` are different links.
+Links are always written with `https://`, even if the page has `http://`, so that the two count as the same address. Apart from that, addresses have to match exactly: `page1` and `page1#comments` are different links.
 
 ## Images
 

@@ -1,3 +1,4 @@
+import { bytesToBase64 } from '@/utils/base64';
 import { appendToLastClip, rewriteLastClip, writeNewClip } from '@/utils/clip-writer';
 import { showEditor, type IconPixels, type SaveLastClipMessage } from '@/utils/editor';
 import { resolveImage, type ResolvedImage } from '@/utils/images';
@@ -142,14 +143,17 @@ async function clipTab(tab: Tab, mode: Mode): Promise<SaveReport> {
   const clip = await readSelection(tabId, linked);
   const url = tab.url ?? '';
 
-  const resolved = await resolveImages(clip.images, tabId, url);
-  if (mode === 'append') {
-    return withSaving(() => appendToLastClip(clip, resolved, url));
-  }
-  const folder = await getFolder();
-  const date = await uniqueSecond();
-  const header = clipHeader(url, date);
-  return withSaving(() => writeNewClip(clip, resolved, folder, timestamp(date), header));
+  const captured = await capturePage(tabId);
+  const resolved = await resolveImages(clip.images, captured, url);
+  const page = captured && { mime: 'multipart/related', base64: bytesToBase64(captured) };
+  const report = await withSaving(async () => {
+    if (mode === 'append') return appendToLastClip(clip, resolved, url, page);
+    const folder = await getFolder();
+    const date = await uniqueSecond();
+    return writeNewClip(clip, resolved, folder, timestamp(date), clipHeader(url, date), url, page);
+  });
+  if (!page) report.warnings.push('Page copy not saved: Chrome could not capture this page.');
+  return report;
 }
 
 async function readSelection(tabId: number, linked: string[]): Promise<ClipResult> {
@@ -190,18 +194,37 @@ async function readSelection(tabId: number, linked: string[]): Promise<ClipResul
   return result;
 }
 
-async function resolveImages(images: ClipImage[], tabId: number, pageUrl: string): Promise<ResolvedImage[]> {
+async function resolveImages(
+  images: ClipImage[],
+  page: Uint8Array | null,
+  pageUrl: string,
+): Promise<ResolvedImage[]> {
   if (images.length === 0) return [];
-  const memory = await readMemory(tabId);
+  const memory = page ? readMemory(page) : new Map<string, ImageData64>();
   const resolved = await Promise.all(images.map((image) => resolveImage(image, memory, pageUrl)));
   console.table(resolved.map((r, i) => ({ source: r.source, type: r.data?.mime, url: images[i]!.url.slice(0, 120) })));
   return resolved;
 }
 
-async function readMemory(tabId: number): Promise<Map<string, ImageData64>> {
+/** The whole page as an MHTML file, exactly as Chrome writes it, or null if that fails. */
+async function capturePage(tabId: number): Promise<Uint8Array | null> {
   try {
+    // The message about an earlier clip is not part of the page.
+    await browser.scripting
+      .executeScript({ target: { tabId }, func: () => document.getElementById('web-clipper-toast')?.remove() })
+      .catch(() => {});
     const blob = await browser.pageCapture.saveAsMHTML({ tabId });
-    const images = blob ? readMhtmlImages(new Uint8Array(await blob.arrayBuffer())) : new Map();
+    return blob?.size ? new Uint8Array(await blob.arrayBuffer()) : null;
+  } catch (error) {
+    console.warn('[Web Clipper] page not captured, images will be downloaded', error);
+    return null;
+  }
+}
+
+/** Images that are not found here are downloaded instead. */
+function readMemory(page: Uint8Array): Map<string, ImageData64> {
+  try {
+    const images = readMhtmlImages(page);
     console.info(`[Web Clipper] ${images.size} image(s) found in browser memory`);
     return images;
   } catch (error) {

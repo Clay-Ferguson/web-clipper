@@ -8,29 +8,37 @@ import type { ClipResult, ImageData64, SaveReport } from './types';
 /** Images go in this folder, next to the Markdown file. */
 const IMAGE_DIR = 'img';
 
-/** Saves a clip as a new file, in its own folder if it has images. */
+/**
+ * Saves a clip as a new file, in its own folder if it has images or a page copy.
+ * `page` is the whole page at `url` as MHTML, saved unchanged next to the Markdown file.
+ */
 export async function writeNewClip(
   clip: ClipResult,
   resolved: ResolvedImage[],
   folder: string,
   name: string,
   header: string,
+  url = '',
+  page: ImageData64 | null = null,
 ): Promise<SaveReport> {
   const ownDir = `${folder}/${name}`;
   const images = await saveImages(clip, resolved, ownDir, 1, {});
-  const dir = images.anySaved ? ownDir : folder;
+  const copy = await savePage(page, url, ownDir, name, {});
+  const ownFolder = images.anySaved || copy.saved;
+  const dir = ownFolder ? ownDir : folder;
   const markdown = header + images.body;
 
   const saved = await saveMarkdown(`${dir}/${name}.md`, markdown, 'uniquify');
-  const warnings = [...images.warnings];
+  const warnings = [...images.warnings, ...copy.warnings];
   await remember(
     {
       dir,
       file: saved.name,
-      ownFolder: images.anySaved,
+      ownFolder,
       markdown,
       nextImage: images.nextNumber,
       images: images.known,
+      pages: copy.known,
       downloadId: saved.id,
     },
     warnings,
@@ -39,20 +47,28 @@ export async function writeNewClip(
 }
 
 /**
- * Adds a clip to the end of the last file, moving it to its own folder if images require one.
+ * Adds a clip to the end of the last file, moving it to its own folder if images or a page copy require one.
  * `url` is the page the clip came from: if the file does not mention it yet, it goes on a
  * line of its own at the top of the appended part, so clips from other pages show their source.
+ * `page` replaces the copy from the same address, if there is one, so the newest is kept.
  */
-export async function appendToLastClip(clip: ClipResult, resolved: ResolvedImage[], url = ''): Promise<SaveReport> {
+export async function appendToLastClip(
+  clip: ClipResult,
+  resolved: ResolvedImage[],
+  url = '',
+  page: ImageData64 | null = null,
+): Promise<SaveReport> {
   const last = await getLastClip();
   if (!last) throw new Error('There is no clip to append to yet.');
   if (!(await fileExists(last.downloadId))) {
     throw new Error('The last clip was moved or deleted. Save a new clip first.');
   }
 
-  const ownDir = last.ownFolder ? last.dir : `${last.dir}/${last.file.replace(/\.md$/, '')}`;
+  const name = last.file.replace(/\.md$/, '');
+  const ownDir = last.ownFolder ? last.dir : `${last.dir}/${name}`;
   const images = await saveImages(clip, resolved, ownDir, last.nextImage, last.images ?? {});
-  const move = images.anySaved && !last.ownFolder;
+  const copy = await savePage(page, url, ownDir, name, last.pages ?? {});
+  const move = (images.anySaved || copy.saved) && !last.ownFolder;
   const dir = move ? ownDir : last.dir;
   // The address and the clip go right under the divider, with a blank line between them.
   const source = url && !last.markdown.includes(url) ? `${url}\n\n` : '';
@@ -60,7 +76,7 @@ export async function appendToLastClip(clip: ClipResult, resolved: ResolvedImage
   const markdown = `${last.markdown.trimEnd()}\n\n---\n${source}${images.body}`;
 
   const saved = await saveMarkdown(`${dir}/${last.file}`, markdown, move ? 'uniquify' : 'overwrite');
-  const warnings = [...images.warnings];
+  const warnings = [...images.warnings, ...copy.warnings];
   await remember(
     {
       dir,
@@ -69,6 +85,7 @@ export async function appendToLastClip(clip: ClipResult, resolved: ResolvedImage
       markdown,
       nextImage: images.nextNumber,
       images: images.known,
+      pages: copy.known,
       downloadId: saved.id,
     },
     warnings,
@@ -108,6 +125,37 @@ async function remember(clip: LastClip, warnings: string[]): Promise<void> {
   } catch (error) {
     console.warn('[Web Clipper] clip not remembered', error);
     warnings.push(error instanceof Error ? error.message : String(error));
+  }
+}
+
+interface SavedPage {
+  saved: boolean;
+  /** `known`, plus the copy that was saved now. */
+  known: Record<string, string>;
+  warnings: string[];
+}
+
+/**
+ * Saves the page over the copy `known` lists for its address, or else as a new file.
+ * The Markdown matters most, so a page copy that cannot be saved is only a warning.
+ */
+async function savePage(
+  page: ImageData64 | null,
+  url: string,
+  dir: string,
+  name: string,
+  known: Record<string, string>,
+): Promise<SavedPage> {
+  if (!page) return { saved: false, known, warnings: [] };
+  const existing = known[url];
+  const number = Object.keys(known).length + 1;
+  const file = existing ?? `${name}${number > 1 ? `-${String(number).padStart(2, '0')}` : ''}.mhtml`;
+  try {
+    const saved = await saveFile(`${dir}/${file}`, page, existing ? 'overwrite' : 'uniquify');
+    return { saved: true, known: { ...known, [url]: saved.name }, warnings: [] };
+  } catch (error) {
+    console.warn('[Web Clipper] page copy not saved', error);
+    return { saved: false, known, warnings: [`Page copy not saved: ${error instanceof Error ? error.message : error}`] };
   }
 }
 

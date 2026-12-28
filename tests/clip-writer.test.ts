@@ -9,10 +9,12 @@ const disk = new Map<string, string>();
 const ids: string[] = [];
 let removable = true;
 let failImages = false;
+let failPages = false;
 
 vi.mock('@/utils/save', () => ({
   saveFile: async (path: string, data: { base64: string }, conflict: string) => {
     if (failImages && path.includes('image-')) throw new Error('disk full');
+    if (failPages && path.endsWith('.mhtml')) throw new Error('disk full');
     let used = path;
     for (let n = 1; conflict === 'uniquify' && disk.has(used); n++) used = path.replace(/(\.\w+)$/, ` (${n})$1`);
     disk.set(used, data.base64);
@@ -43,6 +45,7 @@ beforeEach(async () => {
   ids.length = 0;
   removable = true;
   failImages = false;
+  failPages = false;
   await browser.storage.local.clear();
 });
 
@@ -219,6 +222,76 @@ describe('duplicate images', () => {
     await create(pictures('first', 1), png('a'));
     await writeNewClip(pictures('newer', 1), png('a'), 'web-clips', 'stamp2', '');
     expect(disk.has('web-clips/stamp2/img/image-01.png')).toBe(true);
+  });
+});
+
+describe('page copy', () => {
+  const A = 'https://a.com/';
+  const B = 'https://b.com/';
+  const page = (content: string) => ({ mime: 'multipart/related', base64: btoa(content) });
+  const createWithPage = (content: string) =>
+    writeNewClip(text('first'), [], 'web-clips', 'stamp', '', A, page(content));
+  const append = (url: string, content: string) => appendToLastClip(text('more'), [], url, page(content));
+  const copies = () =>
+    Object.fromEntries(files().filter((f) => f.endsWith('.mhtml')).map((f) => [f.replace('web-clips/stamp/', ''), read(f)]));
+
+  it('is saved unchanged beside the Markdown, in a folder of their own', async () => {
+    expect(await createWithPage('whole page')).toEqual({ path: 'web-clips/stamp/stamp.md', warnings: [] });
+    expect(files()).toEqual(['web-clips/stamp/stamp.md', 'web-clips/stamp/stamp.mhtml']);
+    expect(copies()).toEqual({ 'stamp.mhtml': 'whole page' });
+    expect(read('web-clips/stamp/stamp.md')).toBe('first\n');
+  });
+
+  it('is overwritten as long as the address stays the same', async () => {
+    await createWithPage('a1');
+    await append(A, 'a2');
+    await rewriteLastClip('edited\n', (await getLastClip())!.downloadId);
+    await append(A, 'a3');
+    expect(copies()).toEqual({ 'stamp.mhtml': 'a3' });
+  });
+
+  it('is a new file for another address, and each address keeps its own', async () => {
+    await createWithPage('a1');
+    await append(B, 'b1');
+    await append(B, 'b2');
+    expect(copies()).toEqual({ 'stamp.mhtml': 'a1', 'stamp-02.mhtml': 'b2' });
+    await append(A, 'a2');
+    await append(`${B}?page=2`, 'c1');
+    expect(copies()).toEqual({ 'stamp.mhtml': 'a2', 'stamp-02.mhtml': 'b2', 'stamp-03.mhtml': 'c1' });
+  });
+
+  it('only gives a warning when it cannot be saved, and keeps the earlier copy', async () => {
+    await createWithPage('a1');
+    failPages = true;
+    expect((await append(A, 'a2')).warnings).toEqual(['Page copy not saved: disk full']);
+    expect((await append(B, 'b1')).warnings).toEqual(['Page copy not saved: disk full']);
+    expect(copies()).toEqual({ 'stamp.mhtml': 'a1' });
+    failPages = false;
+    await append(B, 'b2');
+    expect(copies()).toEqual({ 'stamp.mhtml': 'a1', 'stamp-02.mhtml': 'b2' });
+  });
+
+  it('does not need a folder when a new clip has none', async () => {
+    failPages = true;
+    expect(await createWithPage('a1')).toEqual({
+      path: 'web-clips/stamp.md',
+      warnings: ['Page copy not saved: disk full'],
+    });
+  });
+
+  it('never overwrites a file it did not save itself', async () => {
+    disk.set('web-clips/stamp/stamp.mhtml', btoa('other'));
+    await createWithPage('a1');
+    await append(A, 'a2');
+    expect(copies()).toEqual({ 'stamp.mhtml': 'other', 'stamp (1).mhtml': 'a2' });
+  });
+
+  it('moves a clip from before page copies into its own folder', async () => {
+    await create();
+    const { pages: _, ...old } = (await getLastClip())!;
+    await setLastClip(old);
+    await append(A, 'a1');
+    expect(files()).toEqual(['web-clips/stamp/stamp.md', 'web-clips/stamp/stamp.mhtml']);
   });
 });
 

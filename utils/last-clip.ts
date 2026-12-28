@@ -10,7 +10,7 @@ export interface LastClip {
   dir: string;
   /** Name of the Markdown file, such as "2026-11-29--15-04-05.md". */
   file: string;
-  /** True once the file has a folder of its own, which it needs to have images. */
+  /** True once the file has a folder of its own, which it needs to have images or a page copy. */
   ownFolder: boolean;
   markdown: string;
   /** Number for the next image, so that appended images do not reuse a name. */
@@ -20,6 +20,11 @@ export interface LastClip {
    * Missing from clips saved before the extension kept track of this.
    */
   images?: Record<string, SavedFile>;
+  /**
+   * Names of the page copies by the address of the page, so that each address has one.
+   * Missing from clips saved before the extension kept track of this.
+   */
+  pages?: Record<string, string>;
   /** Chrome's id of the download that wrote the file. */
   downloadId: number;
 }

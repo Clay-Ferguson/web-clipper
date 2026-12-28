@@ -23,12 +23,21 @@ export interface SavedFile {
   name: string;
 }
 
+/** Chrome refuses messages over 64 MiB, and base64 makes the file a third larger. */
+const MAX_BASE64 = 63 * 1024 * 1024;
+
+/** Chrome keeps such a file waiting for the user's approval, in the download bubble that is hidden. */
+const HELD_BACK = new Set(['file', 'url', 'content', 'uncommon', 'host', 'unwanted']);
+
 /** Saves one file below Downloads and resolves once it is fully written. */
 export async function saveFile(
   path: string,
   data: ImageData64,
   conflictAction: 'uniquify' | 'overwrite',
 ): Promise<SavedFile> {
+  if (data.base64.length > MAX_BASE64) {
+    throw new Error(`the file is too large (${Math.round((data.base64.length * 0.75) / 1024 / 1024)} MB)`);
+  }
   const url: string = await browser.runtime.sendMessage({ target: 'offscreen', ...data });
   const id = await browser.downloads.download({ url, filename: path, saveAs: false, conflictAction });
   await finished(id);
@@ -57,18 +66,27 @@ export async function removeFile(id: number): Promise<boolean> {
 
 function finished(id: number): Promise<void> {
   return new Promise((resolve, reject) => {
-    const settle = (state?: string, error?: string) => {
-      if (state !== 'complete' && state !== 'interrupted') return;
+    const settle = (state?: string, error?: string, danger?: string) => {
+      const heldBack = state !== 'complete' && state !== 'interrupted' && HELD_BACK.has(danger ?? '');
+      if (state !== 'complete' && state !== 'interrupted' && !heldBack) return;
       browser.downloads.onChanged.removeListener(listener);
-      if (state === 'complete') resolve();
+      if (heldBack) {
+        void browser.downloads.cancel(id).catch(() => {});
+        reject(new Error('Chrome held the file back as possibly unsafe'));
+      } else if (state === 'complete') resolve();
       else reject(new Error(`Chrome could not save the file (${error ?? 'unknown error'})`));
     };
-    const listener = (d: { id: number; state?: { current?: string }; error?: { current?: string } }) => {
-      if (d.id === id) settle(d.state?.current, d.error?.current);
+    const listener = (d: {
+      id: number;
+      state?: { current?: string };
+      error?: { current?: string };
+      danger?: { current?: string };
+    }) => {
+      if (d.id === id) settle(d.state?.current, d.error?.current, d.danger?.current);
     };
     browser.downloads.onChanged.addListener(listener);
     // It may have finished before we started listening.
-    void browser.downloads.search({ id }).then(([item]) => settle(item?.state, item?.error));
+    void browser.downloads.search({ id }).then(([item]) => settle(item?.state, item?.error, item?.danger));
   });
 }
 

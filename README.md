@@ -1,6 +1,6 @@
 # Web Clipper
 
-A Chrome Web Browser extension that saves the selected part of a web page as Markdown, with its images, in one click. Select what you want to save, then right-click the selection and click the "Web Clipper -> Clip to Markdown" menu item, to save the content into your Downloads Folder.
+A Chrome Web Browser extension that saves the selected part of a web page as Markdown, with its images, in one click. It also saves a copy of the whole page, to show how things were laid out. Select what you want to save, then right-click the selection and click the "Web Clipper -> Clip to Markdown" menu item, to save the content into your Downloads Folder.
 
 ## Build and install
 
@@ -27,7 +27,9 @@ The icon shows the same thing as a check mark or an exclamation mark (hover over
 
 To collect several selections in one file, clip the first one as usual, then right-click each of the others and choose **Append to last Clip**. Each is added to the end of the most recent clip, below a `---` line. If the selection comes from a page whose address is not in the file yet, that address goes on its own line at the top of the appended part. When there is more than one menu item to show, Chrome groups them under a **Web Clipper** submenu.
 
-If the clip had no images and an appended selection does, the Markdown file is moved into its own folder first.
+The copy of the page is updated too, or a new one is added if the address is different (see [Page copies](#page-copies)).
+
+If the clip does not have its own folder yet and an appended selection needs one, the Markdown file is moved into it first.
 
 **Finish appending before you edit the file in another program.** Chrome extensions cannot read files, so appending writes the whole file again from the extension's own copy. Edits made elsewhere in the meantime are lost. Edits made in the extension's own editor are kept.
 
@@ -43,8 +45,13 @@ Chrome does not allow the editor on `chrome://` pages, the New Tab page, the Chr
 
 Set the folder in the extension's options (right-click the icon, **Options**). Chrome only lets extensions save inside the Downloads folder, so it is a path relative to that; the default is `web-clips`.
 
-- No images: `web-clips/2026-11-29--15-04-05.md`
-- With images: `web-clips/2026-11-29--15-04-05/`, holding the `.md` file and an `img` folder with `image-01.jpg`, `image-02.png`, ...
+Each clip gets its own folder, such as `web-clips/2026-11-29--15-04-05/`, with:
+
+- `2026-11-29--15-04-05.md`: the selection as Markdown.
+- `2026-11-29--15-04-05.mhtml`: a copy of the whole page.
+- `img`: the images in the selection, if there are any, as `image-01.jpg`, `image-02.png`, ...
+
+If neither a page copy nor an image could be saved, there is only `web-clips/2026-11-29--15-04-05.md`, without a folder.
 
 Each new file starts with two lines, followed by the content:
 
@@ -52,6 +59,17 @@ Each new file starts with two lines, followed by the content:
 https://somesite.com/whatever/page
 2026-11-29 03:04:05 PM
 ```
+
+## Page copies
+
+Markdown cannot show borders, columns and other layout, so it is not always clear what belongs together, such as which phone number goes with which name. For those cases, every clip comes with a copy of the page as it was at that moment. Open the `.mhtml` file in Chrome to see it.
+
+- It is the whole page, not just the selection, including anything private that was on it.
+- It is saved exactly as Chrome writes it, so it has its own copies of the images. It works offline, but not everything on the page can be clicked, since scripts do not run in it.
+- Parts of the page that had not been loaded yet are missing.
+- There is one copy for each address. Appending from an address that already has a copy in the clip overwrites it, so you always have the newest. Appending from another address adds a file: `...-02.mhtml` for the second address, `...-03.mhtml` for the third, and so on.
+- Addresses have to match exactly: `page1` and `page1#comments` are different.
+- If the copy cannot be saved, the Markdown still is, and the message says why. This happens with pages over about 47 MB.
 
 ## Short lines
 
@@ -94,5 +112,5 @@ To see where each image came from, open `chrome://extensions`, click **service w
 ## Limits
 
 - Chrome does not allow clipping `chrome://` pages, the Chrome Web Store, or the PDF viewer.
-- CSS background images, inline SVG, canvas and video are not saved.
+- CSS background images, inline SVG, canvas and video are left out of the Markdown and the `img` folder.
 - If Chrome asks where to save every file, turn off "Ask where to save each file before downloading" in Chrome's download settings.

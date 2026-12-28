@@ -118,6 +118,12 @@ export async function rewriteLastClip(markdown: string, openedWith: number): Pro
   return { path: `${last.dir}/${saved.name}`, warnings };
 }
 
+/** Saves a page on its own, without a Markdown file. */
+export async function saveEntirePage(page: ImageData64, folder: string, name: string): Promise<SaveReport> {
+  const saved = await saveFile(`${folder}/${name}.mhtml`, page, 'uniquify');
+  return { path: `${folder}/${saved.name}`, warnings: [] };
+}
+
 /** The file is already on disk by now, so a failure here is only a warning. */
 async function remember(clip: LastClip, warnings: string[]): Promise<void> {
   try {

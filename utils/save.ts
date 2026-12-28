@@ -36,7 +36,7 @@ export async function saveFile(
   conflictAction: 'uniquify' | 'overwrite',
 ): Promise<SavedFile> {
   if (data.base64.length > MAX_BASE64) {
-    throw new Error(`the file is too large (${Math.round((data.base64.length * 0.75) / 1024 / 1024)} MB)`);
+    throw new Error(`The file is too large (${Math.round((data.base64.length * 0.75) / 1024 / 1024)} MB)`);
   }
   const url: string = await browser.runtime.sendMessage({ target: 'offscreen', ...data });
   const id = await browser.downloads.download({ url, filename: path, saveAs: false, conflictAction });

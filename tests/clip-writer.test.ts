@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { appendToLastClip, rewriteLastClip, writeNewClip } from '@/utils/clip-writer';
+import { appendToLastClip, rewriteLastClip, saveEntirePage, writeNewClip } from '@/utils/clip-writer';
 import type { ResolvedImage } from '@/utils/images';
 import { getLastClip, setLastClip } from '@/utils/last-clip';
 import { imageToken, type ClipResult } from '@/utils/types';
@@ -292,6 +292,24 @@ describe('page copy', () => {
     await setLastClip(old);
     await append(A, 'a1');
     expect(files()).toEqual(['web-clips/stamp/stamp.md', 'web-clips/stamp/stamp.mhtml']);
+  });
+});
+
+describe('entire page', () => {
+  const page = { mime: 'multipart/related', base64: btoa('whole page') };
+
+  it('is a single file, and leaves the last clip as it was', async () => {
+    await create();
+    const last = await getLastClip();
+    expect(await saveEntirePage(page, 'web-clips', 'stamp2')).toEqual({ path: 'web-clips/stamp2.mhtml', warnings: [] });
+    expect(files()).toEqual(['web-clips/stamp.md', 'web-clips/stamp2.mhtml']);
+    expect(read('web-clips/stamp2.mhtml')).toBe('whole page');
+    expect(await getLastClip()).toEqual(last);
+  });
+
+  it('fails when the file cannot be saved, since there is nothing else', async () => {
+    failPages = true;
+    await expect(saveEntirePage(page, 'web-clips', 'stamp')).rejects.toThrow('disk full');
   });
 });
 

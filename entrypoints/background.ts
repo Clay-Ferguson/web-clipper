@@ -1,5 +1,5 @@
 import { bytesToBase64 } from '@/utils/base64';
-import { appendToLastClip, rewriteLastClip, writeNewClip } from '@/utils/clip-writer';
+import { appendToLastClip, rewriteLastClip, saveEntirePage, writeNewClip } from '@/utils/clip-writer';
 import { showEditor, type IconPixels, type SaveLastClipMessage } from '@/utils/editor';
 import { resolveImage, type ResolvedImage } from '@/utils/images';
 import { linkedUrls } from '@/utils/links';
@@ -32,7 +32,12 @@ export default defineBackground(() => {
         title: 'Append to last Clip',
         contexts: ['selection'],
       });
-      // Needs no selection, so it is offered wherever the page is right-clicked.
+      // These need no selection, so they are offered wherever the page is right-clicked.
+      browser.contextMenus.create({
+        id: 'save-entire-page',
+        title: 'Save Entire Page',
+        contexts: ['all'],
+      });
       browser.contextMenus.create({
         id: 'edit-last-clip',
         title: 'Edit Last Clip',
@@ -44,6 +49,7 @@ export default defineBackground(() => {
   browser.contextMenus.onClicked.addListener((info, tab) => {
     if (!tab) return;
     if (info.menuItemId === 'edit-last-clip') enqueue(() => openEditor(tab));
+    else if (info.menuItemId === 'save-entire-page') enqueue(() => savePage(tab));
     else enqueue(() => run(tab, info.menuItemId === 'append-to-last-clip' ? 'append' : 'new'));
   });
   browser.action.onClicked.addListener((tab) => enqueue(() => openEditor(tab)));
@@ -70,6 +76,21 @@ async function run(tab: Tab, mode: Mode): Promise<void> {
     await showSaved(tab.id, `${mode === 'append' ? 'Appended to' : 'Saved to'} Downloads/${path}`, warnings);
   } catch (error) {
     await showFailure(tab.id, mode === 'append' ? 'Could not append' : 'Could not save the clip', error);
+  }
+}
+
+/** Saves the page as an MHTML file and nothing else. The last clip stays the one to append to. */
+async function savePage(tab: Tab): Promise<void> {
+  try {
+    if (tab.id === undefined) throw new Error('No page to save.');
+    const page = await capturePage(tab.id);
+    if (!page) throw new Error('Chrome could not capture this page.');
+    const folder = await getFolder();
+    const name = timestamp(await uniqueSecond());
+    const { path, warnings } = await withSaving(() => saveEntirePage(mhtmlFile(page), folder, name));
+    await showSaved(tab.id, `Saved to Downloads/${path}`, warnings);
+  } catch (error) {
+    await showFailure(tab.id, 'Could not save the page', error);
   }
 }
 
@@ -145,7 +166,7 @@ async function clipTab(tab: Tab, mode: Mode): Promise<SaveReport> {
 
   const captured = await capturePage(tabId);
   const resolved = await resolveImages(clip.images, captured, url);
-  const page = captured && { mime: 'multipart/related', base64: bytesToBase64(captured) };
+  const page = captured && mhtmlFile(captured);
   const report = await withSaving(async () => {
     if (mode === 'append') return appendToLastClip(clip, resolved, url, page);
     const folder = await getFolder();
@@ -217,9 +238,13 @@ async function capturePage(tabId: number): Promise<Uint8Array | null> {
     const blob = await browser.pageCapture.saveAsMHTML({ tabId });
     return blob?.size ? new Uint8Array(await blob.arrayBuffer()) : null;
   } catch (error) {
-    console.warn('[Web Clipper] page not captured, images will be downloaded', error);
+    console.warn('[Web Clipper] page not captured', error);
     return null;
   }
+}
+
+function mhtmlFile(page: Uint8Array): ImageData64 {
+  return { mime: 'multipart/related', base64: bytesToBase64(page) };
 }
 
 /** Images that are not found here are downloaded instead. */

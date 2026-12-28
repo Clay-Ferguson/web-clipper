@@ -23,9 +23,15 @@ Select something, then right-click it and choose **Clip to Markdown**. The conte
 
 The icon shows the same thing as a check mark or an exclamation mark (hover over it for the reason), since Chrome does not allow messages on some pages.
 
+### Saving the entire page
+
+Right-click anywhere on the page and choose **Save Entire Page** to save the whole page as a single `.mhtml` file, without Markdown. Nothing needs to be selected, and a selection makes no difference. See [Page copies](#page-copies) for what is in the file.
+
+It is separate from your clips: **Append to last Clip** and **Edit Last Clip** still work on the last clip you made.
+
 ### Adding to a clip
 
-To collect several selections in one file, clip the first one as usual, then right-click each of the others and choose **Append to last Clip**. Each is added to the end of the most recent clip, below a `---` line. If the selection comes from a page whose address is not in the file yet, that address goes on its own line at the top of the appended part. When there is more than one menu item to show, Chrome groups them under a **Web Clipper** submenu.
+To collect several selections in one file, clip the first one as usual, then right-click each of the others and choose **Append to last Clip**. Each is added to the end of the most recent clip, below a `---` line. If the selection comes from a page whose address is not in the file yet, that address goes on its own line at the top of the appended part. Chrome groups the extension's menu items under a **Web Clipper** submenu.
 
 The copy of the page is updated too, or a new one is added if the address is different (see [Page copies](#page-copies)).
 
@@ -56,7 +62,9 @@ Each clip gets its own folder, such as `web-clips/2026-11-29--15-04-05/`, with:
 - `2026-11-29--15-04-05.mhtml`: a copy of the whole page.
 - `img`: the images in the selection, as `image-01.jpg`, `image-02.png`, ... Only if **Download separate Images for Markdown** is on.
 
-If neither a page copy nor an image could be saved, there is only `web-clips/2026-11-29--15-04-05.md`, without a folder.
+**Save Entire Page** saves only `web-clips/2026-11-29--15-04-05.mhtml`, without a folder.
+
+If neither a page copy nor an image could be saved for a clip, there is only `web-clips/2026-11-29--15-04-05.md`, without a folder.
 
 Each new file starts with two lines, followed by the content:
 
@@ -74,7 +82,7 @@ Markdown cannot show borders, columns and other layout, so it is not always clea
 - Parts of the page that had not been loaded yet are missing.
 - There is one copy for each address. Appending from an address that already has a copy in the clip overwrites it, so you always have the newest. Appending from another address adds a file: `...-02.mhtml` for the second address, `...-03.mhtml` for the third, and so on.
 - Addresses have to match exactly: `page1` and `page1#comments` are different.
-- If the copy cannot be saved, the Markdown still is, and the message says why. This happens with pages over about 47 MB.
+- If the copy for a clip cannot be saved, the Markdown still is, and the message says why. This happens with pages over about 47 MB.
 
 ## Short lines
 

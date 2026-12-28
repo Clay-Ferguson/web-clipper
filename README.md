@@ -21,6 +21,8 @@ Select something, then right-click it and choose **Markdown: New Clip**. The con
 - Amber: saved, but something went wrong, such as a page copy or an image that could not be saved.
 - Red: not saved, and why.
 
+If there was an error, everything known about it is also written to a file next to the clip (see [Error files](#error-files)), and the message says where.
+
 The icon shows the same thing as a check mark or an exclamation mark (hover over it for the reason), since Chrome does not allow messages on some pages.
 
 ### Saving the entire page
@@ -66,6 +68,8 @@ Each clip gets its own folder, such as `web-clips/2026-11-29--15-04-05/`, with:
 
 If neither a page copy nor an image could be saved for a clip, there is only `web-clips/2026-11-29--15-04-05.md`, without a folder.
 
+If something went wrong, there is also a `2026-11-29--15-04-05-error.txt` (see [Error files](#error-files)).
+
 Each new file starts with two lines, followed by the content:
 
 ```md
@@ -83,6 +87,19 @@ Markdown cannot show borders, columns and other layout, so it is not always clea
 - There is one copy for each address. Appending from an address that already has a copy in the clip overwrites it, so you always have the newest. Appending from another address adds a file: `...-02.mhtml` for the second address, `...-03.mhtml` for the third, and so on.
 - Addresses have to match exactly: `page1` and `page1#comments` are different.
 - If the copy for a clip cannot be saved, the Markdown still is, and the message says why. This happens with pages over about 47 MB.
+
+## Error files
+
+The message on the page shows Chrome's own error message. When a clip, a page, or an edit could not be saved, or was saved with an error, the full details are also written to a text file. It has the same name as the clip's other files, but ends in `-error.txt` instead of `.md` or `.mhtml`. It contains:
+
+- What you clicked, when, and how long it took to fail.
+- The address of the page when you clicked and when the error was reported, and whether the page was still loading by then.
+- The versions of the extension and of Chrome.
+- Each error with its stack trace, and the error that caused it. Chrome's own errors often have little more than a message.
+
+If the clip itself was not saved, the error file is on its own in the clips folder, or next to the last clip if you were appending to it or editing it. Error files are never overwritten: another error for the same clip is saved as `...-error (1).txt`. If even the error file cannot be saved, the message says so.
+
+You get an error file for simple mistakes too, such as clipping when nothing is selected. Not being able to open the editor only gives a message, and so does an image that could not be downloaded.
 
 ## Short lines
 

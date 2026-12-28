@@ -29,10 +29,10 @@ describe('toast', () => {
 
   it('goes away by itself, later when there is a problem', () => {
     showToast('success', 'Saved', []);
-    vi.advanceTimersByTime(3500);
+    vi.advanceTimersByTime(9500);
     expect(host()).toBeNull();
     showToast('error', 'Could not save', ['why']);
-    vi.advanceTimersByTime(7500);
+    vi.advanceTimersByTime(23500);
     expect(host()).not.toBeNull();
     vi.advanceTimersByTime(1000);
     expect(host()).toBeNull();
@@ -40,9 +40,9 @@ describe('toast', () => {
 
   it('replaces the previous toast, whose timer does not cut the new one short', () => {
     showToast('success', 'first', []);
-    vi.advanceTimersByTime(2000);
+    vi.advanceTimersByTime(6000);
     showToast('success', 'second', []);
-    vi.advanceTimersByTime(2000);
+    vi.advanceTimersByTime(6000);
     expect(document.querySelectorAll('#web-clipper-toast')).toHaveLength(1);
     expect(root.textContent).toBe('second');
   });

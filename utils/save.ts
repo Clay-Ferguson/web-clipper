@@ -1,3 +1,4 @@
+import { textToBase64 } from './base64';
 import type { ImageData64 } from './types';
 
 /** Runs `work` with Chrome's download bubble hidden and the blob page open. */
@@ -39,6 +40,23 @@ export async function saveFile(
     throw new Error(`The file is too large (${Math.round((data.base64.length * 0.75) / 1024 / 1024)} MB)`);
   }
   const url: string = await browser.runtime.sendMessage({ target: 'offscreen', ...data });
+  return download(url, path, conflictAction);
+}
+
+/**
+ * Saves a short text without the blob page, so that this still works when the blob page is what failed.
+ * Never overwrites an earlier file.
+ */
+export async function saveText(path: string, text: string): Promise<SavedFile> {
+  await showDownloadUi(false);
+  try {
+    return await download(`data:text/plain;charset=utf-8;base64,${textToBase64(text)}`, path, 'uniquify');
+  } finally {
+    await showDownloadUi(true);
+  }
+}
+
+async function download(url: string, path: string, conflictAction: 'uniquify' | 'overwrite'): Promise<SavedFile> {
   const id = await browser.downloads.download({ url, filename: path, saveAs: false, conflictAction });
   await finished(id);
   const [item] = await browser.downloads.search({ id });

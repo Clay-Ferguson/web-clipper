@@ -14,6 +14,13 @@ export interface ClipResult {
   images: ClipImage[];
 }
 
+/** Handed back instead when the script fails, since Chrome does not pass on what a script throws. */
+export interface ClipFailure {
+  message: string;
+  /** The stack trace and anything else known about the error. */
+  details: string;
+}
+
 declare global {
   /**
    * Set by the background worker before it injects clip.js, which cannot be given
@@ -30,6 +37,8 @@ export interface SaveReport {
   path: string;
   /** Things that went wrong even though the file was written. */
   warnings: string[];
+  /** The errors behind those warnings, for the error file. */
+  errors: unknown[];
 }
 
 export interface ImageData64 {

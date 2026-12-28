@@ -1,5 +1,6 @@
 import { linkImages } from './assemble';
 import { textToBase64 } from './base64';
+import { errorMessage, wrapError } from './errors';
 import { extensionFor, hashImage, type ResolvedImage } from './images';
 import { getLastClip, setLastClip, type LastClip } from './last-clip';
 import { fileExists, removeFile, saveFile, type SavedFile } from './save';
@@ -30,6 +31,7 @@ export async function writeNewClip(
 
   const saved = await saveMarkdown(`${dir}/${name}.md`, markdown, 'uniquify');
   const warnings = [...images.warnings, ...copy.warnings];
+  const errors = [...images.errors, ...copy.errors];
   await remember(
     {
       dir,
@@ -42,8 +44,9 @@ export async function writeNewClip(
       downloadId: saved.id,
     },
     warnings,
+    errors,
   );
-  return { path: `${dir}/${saved.name}`, warnings };
+  return { path: `${dir}/${saved.name}`, warnings, errors };
 }
 
 /**
@@ -77,6 +80,7 @@ export async function appendToLastClip(
 
   const saved = await saveMarkdown(`${dir}/${last.file}`, markdown, move ? 'uniquify' : 'overwrite');
   const warnings = [...images.warnings, ...copy.warnings];
+  const errors = [...images.errors, ...copy.errors];
   await remember(
     {
       dir,
@@ -89,12 +93,13 @@ export async function appendToLastClip(
       downloadId: saved.id,
     },
     warnings,
+    errors,
   );
   // Only once the new copy is safely on disk.
   if (move && !(await removeFile(last.downloadId))) {
     warnings.push(`The old copy could not be removed: ${last.dir}/${last.file}`);
   }
-  return { path: `${dir}/${saved.name}`, warnings };
+  return { path: `${dir}/${saved.name}`, warnings, errors };
 }
 
 /**
@@ -114,23 +119,25 @@ export async function rewriteLastClip(markdown: string, openedWith: number): Pro
 
   const saved = await saveMarkdown(`${last.dir}/${last.file}`, markdown, 'overwrite');
   const warnings: string[] = [];
-  await remember({ ...last, file: saved.name, markdown, downloadId: saved.id }, warnings);
-  return { path: `${last.dir}/${saved.name}`, warnings };
+  const errors: unknown[] = [];
+  await remember({ ...last, file: saved.name, markdown, downloadId: saved.id }, warnings, errors);
+  return { path: `${last.dir}/${saved.name}`, warnings, errors };
 }
 
 /** Saves a page on its own, without a Markdown file. */
 export async function saveEntirePage(page: ImageData64, folder: string, name: string): Promise<SaveReport> {
   const saved = await saveFile(`${folder}/${name}.mhtml`, page, 'uniquify');
-  return { path: `${folder}/${saved.name}`, warnings: [] };
+  return { path: `${folder}/${saved.name}`, warnings: [], errors: [] };
 }
 
 /** The file is already on disk by now, so a failure here is only a warning. */
-async function remember(clip: LastClip, warnings: string[]): Promise<void> {
+async function remember(clip: LastClip, warnings: string[], errors: unknown[]): Promise<void> {
   try {
     await setLastClip(clip);
   } catch (error) {
     console.warn('[Web Clipper] clip not remembered', error);
-    warnings.push(error instanceof Error ? error.message : String(error));
+    warnings.push(errorMessage(error));
+    errors.push(error);
   }
 }
 
@@ -139,6 +146,7 @@ interface SavedPage {
   /** `known`, plus the copy that was saved now. */
   known: Record<string, string>;
   warnings: string[];
+  errors: unknown[];
 }
 
 /**
@@ -152,16 +160,17 @@ async function savePage(
   name: string,
   known: Record<string, string>,
 ): Promise<SavedPage> {
-  if (!page) return { saved: false, known, warnings: [] };
+  if (!page) return { saved: false, known, warnings: [], errors: [] };
   const existing = known[url];
   const number = Object.keys(known).length + 1;
   const file = existing ?? `${name}${number > 1 ? `-${String(number).padStart(2, '0')}` : ''}.mhtml`;
   try {
     const saved = await saveFile(`${dir}/${file}`, page, existing ? 'overwrite' : 'uniquify');
-    return { saved: true, known: { ...known, [url]: saved.name }, warnings: [] };
+    return { saved: true, known: { ...known, [url]: saved.name }, warnings: [], errors: [] };
   } catch (error) {
     console.warn('[Web Clipper] page copy not saved', error);
-    return { saved: false, known, warnings: [`Page copy not saved: ${error instanceof Error ? error.message : error}`] };
+    const problem = wrapError('Page copy not saved', error);
+    return { saved: false, known, warnings: [problem.message], errors: [problem] };
   }
 }
 
@@ -172,6 +181,7 @@ interface SavedImages {
   known: Record<string, SavedFile>;
   nextNumber: number;
   warnings: string[];
+  errors: unknown[];
 }
 
 /** Saves the images that are not in the folder yet; `known` lists by hash those that are. */
@@ -201,6 +211,7 @@ async function saveImages(
 
   const missing = [...unique].filter(([hash]) => !files.has(hash));
   const added: Record<string, SavedFile> = {};
+  const errors: unknown[] = [];
   await Promise.all(
     missing.map(async ([hash, i], n) => {
       const data = resolved[i]!.data!;
@@ -213,6 +224,7 @@ async function saveImages(
         added[hash] = file;
       } catch (error) {
         console.warn('[Web Clipper] image not saved', clip.images[i]!.url, error);
+        errors.push(wrapError(`Image not saved (${clip.images[i]!.url.slice(0, 200)})`, error));
       }
     }),
   );
@@ -239,6 +251,7 @@ async function saveImages(
     known: { ...known, ...added },
     nextNumber: firstNumber + missing.length,
     warnings,
+    errors,
   };
 }
 

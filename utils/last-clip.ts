@@ -1,3 +1,4 @@
+import { wrapError } from './errors';
 import type { SavedFile } from './save';
 
 /**
@@ -42,6 +43,6 @@ export async function setLastClip(clip: LastClip): Promise<void> {
   } catch (error) {
     // An outdated record would make the next append overwrite what was just saved.
     await browser.storage.local.remove(KEY);
-    throw new Error(`This clip cannot be appended to (${error instanceof Error ? error.message : error})`);
+    throw wrapError('This clip cannot be appended to', error);
   }
 }

@@ -129,6 +129,7 @@ describe('append', () => {
     expect(await appendToLastClip(pictures('second', 1), png('a'))).toEqual({
       path: 'web-clips/stamp/stamp.md',
       warnings: ['The old copy could not be removed: web-clips/stamp.md'],
+      errors: [],
     });
     expect((await getLastClip())!.dir).toBe('web-clips/stamp');
     await appendToLastClip(text('third'), []);
@@ -150,7 +151,7 @@ describe('duplicate images', () => {
   it('links an appended copy to the image already there', async () => {
     await create(pictures('first', 1), png('a'));
     const report = await appendToLastClip(pictures('second', 1), png('a'));
-    expect(report).toEqual({ path: `${folder}/stamp.md`, warnings: [] });
+    expect(report).toEqual({ path: `${folder}/stamp.md`, warnings: [], errors: [] });
     expect(images()).toEqual(['image-01.png']);
     expect(markdown()).toContain('second ![p](img/image-01.png)');
   });
@@ -236,7 +237,7 @@ describe('page copy', () => {
     Object.fromEntries(files().filter((f) => f.endsWith('.mhtml')).map((f) => [f.replace('web-clips/stamp/', ''), read(f)]));
 
   it('is saved unchanged beside the Markdown, in a folder of their own', async () => {
-    expect(await createWithPage('whole page')).toEqual({ path: 'web-clips/stamp/stamp.md', warnings: [] });
+    expect(await createWithPage('whole page')).toEqual({ path: 'web-clips/stamp/stamp.md', warnings: [], errors: [] });
     expect(files()).toEqual(['web-clips/stamp/stamp.md', 'web-clips/stamp/stamp.mhtml']);
     expect(copies()).toEqual({ 'stamp.mhtml': 'whole page' });
     expect(read('web-clips/stamp/stamp.md')).toBe('first\n');
@@ -276,6 +277,7 @@ describe('page copy', () => {
     expect(await createWithPage('a1')).toEqual({
       path: 'web-clips/stamp.md',
       warnings: ['Page copy not saved: disk full'],
+      errors: [new Error('Page copy not saved: disk full', { cause: new Error('disk full') })],
     });
   });
 
@@ -301,7 +303,7 @@ describe('entire page', () => {
   it('is a single file, and leaves the last clip as it was', async () => {
     await create();
     const last = await getLastClip();
-    expect(await saveEntirePage(page, 'web-clips', 'stamp2')).toEqual({ path: 'web-clips/stamp2.mhtml', warnings: [] });
+    expect(await saveEntirePage(page, 'web-clips', 'stamp2')).toEqual({ path: 'web-clips/stamp2.mhtml', warnings: [], errors: [] });
     expect(files()).toEqual(['web-clips/stamp.md', 'web-clips/stamp2.mhtml']);
     expect(read('web-clips/stamp2.mhtml')).toBe('whole page');
     expect(await getLastClip()).toEqual(last);
@@ -322,7 +324,7 @@ describe('edit', () => {
 
   it('replaces the text of the file, and later appends keep the edit', async () => {
     await create();
-    expect(await rewriteLastClip('edited\n', await openedWith())).toEqual({ path: 'web-clips/stamp.md', warnings: [] });
+    expect(await rewriteLastClip('edited\n', await openedWith())).toEqual({ path: 'web-clips/stamp.md', warnings: [], errors: [] });
     expect(files()).toEqual(['web-clips/stamp.md']);
     expect(read('web-clips/stamp.md')).toBe('edited\n');
     await appendToLastClip(text('more'), []);
@@ -354,9 +356,9 @@ describe('edit', () => {
 
 describe('report', () => {
   it('gives the path of the file, with no warnings when all went well', async () => {
-    expect(await create()).toEqual({ path: 'web-clips/stamp.md', warnings: [] });
-    expect(await appendToLastClip(text('x'), [])).toEqual({ path: 'web-clips/stamp.md', warnings: [] });
-    expect(await create(pictures('p', 1), png('a'))).toEqual({ path: 'web-clips/stamp/stamp.md', warnings: [] });
+    expect(await create()).toEqual({ path: 'web-clips/stamp.md', warnings: [], errors: [] });
+    expect(await appendToLastClip(text('x'), [])).toEqual({ path: 'web-clips/stamp.md', warnings: [], errors: [] });
+    expect(await create(pictures('p', 1), png('a'))).toEqual({ path: 'web-clips/stamp/stamp.md', warnings: [], errors: [] });
   });
 
   it('gives the name Chrome actually used', async () => {
@@ -376,7 +378,11 @@ describe('report', () => {
 
   it('warns, rather than fails, when the clip cannot be remembered', async () => {
     const set = vi.spyOn(browser.storage.local, 'set').mockRejectedValueOnce(new Error('quota'));
-    expect(await create()).toEqual({ path: 'web-clips/stamp.md', warnings: ['This clip cannot be appended to (quota)'] });
+    expect(await create()).toMatchObject({
+      path: 'web-clips/stamp.md',
+      warnings: ['This clip cannot be appended to: quota'],
+      errors: [{ cause: new Error('quota') }],
+    });
     set.mockRestore();
     await expect(appendToLastClip(text('x'), [])).rejects.toThrow('no clip to append to');
   });

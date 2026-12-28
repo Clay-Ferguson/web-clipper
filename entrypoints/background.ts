@@ -1,18 +1,33 @@
 import { bytesToBase64 } from '@/utils/base64';
 import { appendToLastClip, rewriteLastClip, saveEntirePage, writeNewClip } from '@/utils/clip-writer';
+import { saveErrorFile } from '@/utils/error-report';
+import { errorMessage, wrapError } from '@/utils/errors';
 import { showEditor, type IconPixels, type SaveLastClipMessage } from '@/utils/editor';
 import { resolveImage, type ResolvedImage } from '@/utils/images';
 import { linkedUrls } from '@/utils/links';
 import { readMhtmlImages } from '@/utils/mhtml';
-import { clipHeader, timestamp } from '@/utils/naming';
+import { clipHeader, displayDate, timestamp } from '@/utils/naming';
 import { getLastClip } from '@/utils/last-clip';
 import { fileExists, showDownloadUi, withSaving } from '@/utils/save';
 import { getFolder, getSeparateImages } from '@/utils/settings';
 import { showToast, type ToastKind } from '@/utils/toast';
-import type { ClipImage, ClipResult, ImageData64, SaveReport } from '@/utils/types';
+import type { ClipFailure, ClipImage, ClipResult, ImageData64, SaveReport } from '@/utils/types';
 
 type Mode = 'new' | 'append';
 type Tab = { id?: number; url?: string };
+
+interface SaveJob {
+  /** The menu item or button, for the error file. */
+  action: string;
+  tab: Tab;
+  /** Starts the message when it worked, before the path. */
+  done: string;
+  /** Title of the message when it did not. */
+  failed: string;
+  /** Path of the file being saved, without extension. Only used if it was not saved. */
+  path: () => Promise<string>;
+  work: () => Promise<SaveReport>;
+}
 
 const DEFAULT_TITLE = 'Markdown: Edit Last Clip';
 
@@ -56,7 +71,7 @@ export default defineBackground(() => {
   browser.runtime.onMessage.addListener((message: SaveLastClipMessage, sender) => {
     if (sender.id !== browser.runtime.id || message?.target !== 'background') return;
     if (message.type !== 'save-last-clip') return;
-    enqueue(() => saveEdit(sender.tab?.id, message.markdown, message.downloadId));
+    enqueue(() => saveEdit(sender.tab ?? {}, message.markdown, message.downloadId));
   });
 });
 
@@ -71,27 +86,85 @@ function enqueue(job: () => Promise<void>): void {
 }
 
 async function run(tab: Tab, mode: Mode): Promise<void> {
-  try {
-    const { path, warnings } = await clipTab(tab, mode);
-    await showSaved(tab.id, `${mode === 'append' ? 'Appended to' : 'Saved to'} Downloads/${path}`, warnings);
-  } catch (error) {
-    await showFailure(tab.id, mode === 'append' ? 'Could not append' : 'Could not save the clip', error);
-  }
+  const append = mode === 'append';
+  const date = await uniqueSecond();
+  await save({
+    action: append ? 'Markdown: Append to Last Clip' : 'Markdown: New Clip',
+    tab,
+    done: append ? 'Appended to' : 'Saved to',
+    failed: append ? 'Could not append' : 'Could not save the clip',
+    path: () => (append ? lastClipPath() : newPath(date)),
+    work: () => clipTab(tab, mode, date),
+  });
 }
 
 /** Saves the page as an MHTML file and nothing else. The last clip stays the one to append to. */
 async function savePage(tab: Tab): Promise<void> {
+  const date = await uniqueSecond();
+  await save({
+    action: 'MHTML: Save Entire Page',
+    tab,
+    done: 'Saved to',
+    failed: 'Could not save the page',
+    path: () => newPath(date),
+    work: async () => {
+      if (tab.id === undefined) throw new Error('No page to save.');
+      const page = await capturePage(tab.id);
+      const folder = await getFolder();
+      return withSaving(() => saveEntirePage(mhtmlFile(page), folder, timestamp(date)));
+    },
+  });
+}
+
+/** Does the work and shows how it went. Anything that went wrong is also written to a file, in full. */
+async function save({ action, tab, done, failed, path, work }: SaveJob): Promise<void> {
+  const started = new Date();
+  const context = (result: string) => () => errorContext(action, tab, started, result);
   try {
-    if (tab.id === undefined) throw new Error('No page to save.');
-    const page = await capturePage(tab.id);
-    if (!page) throw new Error('Chrome could not capture this page.');
-    const folder = await getFolder();
-    const name = timestamp(await uniqueSecond());
-    const { path, warnings } = await withSaving(() => saveEntirePage(mhtmlFile(page), folder, name));
-    await showSaved(tab.id, `Saved to Downloads/${path}`, warnings);
+    const report = await work();
+    const title = `${done} Downloads/${report.path}`;
+    const details = [...report.warnings];
+    if (report.errors.length) {
+      const saved = report.path.replace(/\.(md|mhtml)$/, '');
+      details.push(await saveErrorFile(async () => saved, context(title), report.errors));
+    }
+    await showResult(tab.id, details.length ? 'warning' : 'success', title, details);
   } catch (error) {
-    await showFailure(tab.id, 'Could not save the page', error);
+    console.error('[Web Clipper]', error);
+    const file = await saveErrorFile(path, context(failed), [error]);
+    await showResult(tab.id, 'error', failed, [errorMessage(error), file]);
   }
+}
+
+async function newPath(date: Date): Promise<string> {
+  return `${await getFolder()}/${timestamp(date)}`;
+}
+
+/** Next to the last clip, unless that is gone: its folder must not come back just for an error file. */
+async function lastClipPath(): Promise<string> {
+  const last = await getLastClip();
+  if (!last || !(await fileExists(last.downloadId))) return newPath(await uniqueSecond());
+  return `${last.dir}/${last.file.replace(/\.md$/, '')}`;
+}
+
+/** What was going on, since the error itself often says little. */
+async function errorContext(action: string, tab: Tab, started: Date, result: string): Promise<Record<string, string>> {
+  const failed = new Date();
+  // The page may have been closed, reloaded or left since the click.
+  const now = await browser.tabs
+    .get(tab.id ?? -1)
+    .then((t) => `${t.url ?? 'unknown address'} (status: ${t.status}, discarded: ${t.discarded}, active: ${t.active})`)
+    .catch((error) => `not available (${errorMessage(error)})`);
+  return {
+    Action: action,
+    Result: result,
+    Started: displayDate(started),
+    Reported: `${displayDate(failed)} (${((failed.getTime() - started.getTime()) / 1000).toFixed(1)} seconds later)`,
+    'Page when clicked': tab.url ?? 'unknown address',
+    'Page when reported': now,
+    Extension: `Web Clipper ${browser.runtime.getManifest().version}`,
+    Browser: navigator.userAgent,
+  };
 }
 
 /** Shows the last clip in a dialog over the page. Saving comes back as a message. */
@@ -109,11 +182,12 @@ async function openEditor(tab: Tab): Promise<void> {
         func: showEditor,
         args: [last.file, last.markdown, last.downloadId, await loadIcon()],
       })
-      .catch(() => {
-        throw new Error('Chrome does not allow extensions to show the editor on this page.');
+      .catch((error) => {
+        throw wrapError('Chrome could not show the editor on this page', error);
       });
   } catch (error) {
-    await showFailure(tab.id, 'Could not open the editor', error);
+    console.error('[Web Clipper]', error);
+    await showResult(tab.id, 'error', 'Could not open the editor', [errorMessage(error)]);
   }
 }
 
@@ -136,27 +210,18 @@ function loadIcon(): Promise<IconPixels | null> {
   return icon;
 }
 
-async function saveEdit(tabId: number | undefined, markdown: string, downloadId: number): Promise<void> {
-  try {
-    const { path, warnings } = await withSaving(() => rewriteLastClip(markdown, downloadId));
-    await showSaved(tabId, `Saved to Downloads/${path}`, warnings);
-  } catch (error) {
-    await showFailure(tabId, 'Could not save the clip', error);
-  }
+async function saveEdit(tab: Tab, markdown: string, downloadId: number): Promise<void> {
+  await save({
+    action: 'Save in the editor',
+    tab,
+    done: 'Saved to',
+    failed: 'Could not save the clip',
+    path: lastClipPath,
+    work: () => withSaving(() => rewriteLastClip(markdown, downloadId)),
+  });
 }
 
-async function showSaved(tabId: number | undefined, title: string, warnings: string[]): Promise<void> {
-  if (warnings.length) await showResult(tabId, 'warning', title, warnings);
-  else await showResult(tabId, 'success', title);
-}
-
-async function showFailure(tabId: number | undefined, title: string, error: unknown): Promise<void> {
-  console.error('[Web Clipper]', error);
-  const message = error instanceof Error ? error.message : String(error);
-  await showResult(tabId, 'error', title, [message]);
-}
-
-async function clipTab(tab: Tab, mode: Mode): Promise<SaveReport> {
+async function clipTab(tab: Tab, mode: Mode, date: Date): Promise<SaveReport> {
   if (tab.id === undefined) throw new Error('No page to clip.');
   const tabId = tab.id;
   // Taken from the text itself, so that a link removed in the editor no longer counts.
@@ -164,16 +229,26 @@ async function clipTab(tab: Tab, mode: Mode): Promise<SaveReport> {
   const clip = await readSelection(tabId, linked, await getSeparateImages());
   const url = tab.url ?? '';
 
-  const captured = await capturePage(tabId);
+  // The Markdown matters most, so it is saved even without the page copy.
+  let captured: Uint8Array | null = null;
+  let captureError: Error | undefined;
+  try {
+    captured = await capturePage(tabId);
+  } catch (error) {
+    console.warn('[Web Clipper] page not captured', error);
+    captureError = wrapError('Page copy not saved', error);
+  }
   const resolved = await resolveImages(clip.images, captured, url);
   const page = captured && mhtmlFile(captured);
   const report = await withSaving(async () => {
     if (mode === 'append') return appendToLastClip(clip, resolved, url, page);
     const folder = await getFolder();
-    const date = await uniqueSecond();
     return writeNewClip(clip, resolved, folder, timestamp(date), clipHeader(url, date), url, page);
   });
-  if (!page) report.warnings.push('Page copy not saved: Chrome could not capture this page.');
+  if (captureError) {
+    report.warnings.push(captureError.message);
+    report.errors.push(captureError);
+  }
   return report;
 }
 
@@ -191,8 +266,8 @@ async function readSelection(tabId: number, linked: string[], separateImages: bo
         return field || page ? { focused: document.hasFocus() } : null;
       },
     })
-    .catch(() => {
-      throw new Error('Chrome does not allow extensions to read this page.');
+    .catch((error) => {
+      throw wrapError('Chrome could not read this page', error);
     });
   const found = probes.filter((p) => p.result);
   const frame = found.find((p) => p.result!.focused) ?? found[0];
@@ -211,8 +286,11 @@ async function readSelection(tabId: number, linked: string[], separateImages: bo
     target: { tabId, frameIds: [frame.frameId] },
     files: ['/clip.js'],
   });
-  const result = injection?.result as ClipResult | null | undefined;
+  const result = injection?.result as ClipResult | ClipFailure | null | undefined;
   if (!result) throw new Error('Nothing is selected.');
+  if ('details' in result) {
+    throw new Error(`The selection could not be converted: ${result.message}`, { cause: result.details });
+  }
   return result;
 }
 
@@ -228,19 +306,20 @@ async function resolveImages(
   return resolved;
 }
 
-/** The whole page as an MHTML file, exactly as Chrome writes it, or null if that fails. */
-async function capturePage(tabId: number): Promise<Uint8Array | null> {
+/** The whole page as an MHTML file, exactly as Chrome writes it. */
+async function capturePage(tabId: number): Promise<Uint8Array> {
+  // The message about an earlier clip is not part of the page.
+  await browser.scripting
+    .executeScript({ target: { tabId }, func: () => document.getElementById('web-clipper-toast')?.remove() })
+    .catch(() => {});
+  let blob: Blob | undefined;
   try {
-    // The message about an earlier clip is not part of the page.
-    await browser.scripting
-      .executeScript({ target: { tabId }, func: () => document.getElementById('web-clipper-toast')?.remove() })
-      .catch(() => {});
-    const blob = await browser.pageCapture.saveAsMHTML({ tabId });
-    return blob?.size ? new Uint8Array(await blob.arrayBuffer()) : null;
+    blob = await browser.pageCapture.saveAsMHTML({ tabId });
   } catch (error) {
-    console.warn('[Web Clipper] page not captured', error);
-    return null;
+    throw wrapError('Chrome could not capture this page', error);
   }
+  if (!blob?.size) throw new Error(`Chrome could not capture this page: it returned ${blob ? 'an empty file' : 'nothing'}.`);
+  return new Uint8Array(await blob.arrayBuffer());
 }
 
 function mhtmlFile(page: Uint8Array): ImageData64 {
@@ -277,6 +356,9 @@ const BADGES: Record<ToastKind, { text: string; color: string }> = {
   error: { text: '!', color: '#c62828' },
 };
 
+const BADGE_VISIBLE_MS = 12000;
+const badgeTimers = new Map<number | undefined, ReturnType<typeof setTimeout>>();
+
 /** Shows a toast in the page, and a badge for pages where Chrome does not allow one. */
 async function showResult(
   tabId: number | undefined,
@@ -295,7 +377,15 @@ async function showResult(
     browser.action.setBadgeText({ tabId, text }),
     browser.action.setTitle({ tabId, title: hover }),
   ]).catch(() => {});
-  setTimeout(() => void browser.action.setBadgeText({ tabId, text: '' }).catch(() => {}), 4000);
+  // The timer of an earlier result must not cut this one short.
+  clearTimeout(badgeTimers.get(tabId));
+  badgeTimers.set(
+    tabId,
+    setTimeout(() => {
+      badgeTimers.delete(tabId);
+      void browser.action.setBadgeText({ tabId, text: '' }).catch(() => {});
+    }, BADGE_VISIBLE_MS),
+  );
 }
 
 /** Not awaited by the queue: a page that does not respond must not hold up the next clip. */

@@ -1,5 +1,6 @@
 import { trimTypedLineStarts } from '@/utils/line-starts';
 import { toMarkdown } from '@/utils/markdown';
+import { removeImages } from '@/utils/remove-images';
 import { copySelection, selectedFieldText } from '@/utils/selection';
 import type { ClipImage, ClipResult } from '@/utils/types';
 
@@ -14,6 +15,10 @@ export default defineUnlistedScript(async (): Promise<ClipResult | null> => {
   const content = selection && copySelection(selection);
   if (!content) return null;
 
+  if (!globalThis.webClipperSeparateImages) {
+    removeImages(content.root);
+    content.images = [];
+  }
   const markdown = toMarkdown(content.root, nonce, globalThis.webClipperLinkedUrls);
   await Promise.all(content.images.map(inlineBlob));
   return { markdown, nonce, images: content.images };

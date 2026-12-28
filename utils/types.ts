@@ -20,6 +20,8 @@ declare global {
    * arguments: the addresses already linked in the file that is appended to.
    */
   var webClipperLinkedUrls: string[] | undefined;
+  /** Set along with it: whether the Markdown gets images. */
+  var webClipperSeparateImages: boolean | undefined;
 }
 
 /** What was saved, for the message shown to the user. */

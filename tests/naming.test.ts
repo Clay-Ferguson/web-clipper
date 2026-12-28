@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { clipHeader, displayDate, timestamp } from '@/utils/naming';
-import { folderError, getFolder, normalizeFolder, setFolder } from '@/utils/settings';
+import { folderError, getFolder, getSeparateImages, normalizeFolder, setFolder, setSeparateImages } from '@/utils/settings';
 
 const date = new Date(2026, 10, 9, 5, 4, 3);
 
@@ -31,5 +31,15 @@ describe('folder setting', () => {
     expect(await getFolder()).toBe('web-clips');
     await setFolder('notes/clips/');
     expect(await getFolder()).toBe('notes/clips');
+  });
+});
+
+describe('separate images', () => {
+  it('are off until turned on', async () => {
+    expect(await getSeparateImages()).toBe(false);
+    await setSeparateImages(true);
+    expect(await getSeparateImages()).toBe(true);
+    await setSeparateImages(false);
+    expect(await getSeparateImages()).toBe(false);
   });
 });

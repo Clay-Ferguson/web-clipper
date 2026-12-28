@@ -1,6 +1,6 @@
 # Web Clipper
 
-A Chrome Web Browser extension that saves the selected part of a web page as Markdown, with its images, in one click. It also saves a copy of the whole page, to show how things were laid out. Select what you want to save, then right-click the selection and click the "Web Clipper -> Clip to Markdown" menu item, to save the content into your Downloads Folder.
+A Chrome Web Browser extension that saves the selected part of a web page as Markdown, with a copy of the whole page, in one click. The Markdown is for searching, and the copy shows the page as it was, with its images and layout. The images can also be saved separately (see [Options](#options)). Select what you want to save, then right-click the selection and click the "Web Clipper -> Clip to Markdown" menu item, to save the content into your Downloads Folder.
 
 ## Build and install
 
@@ -18,7 +18,7 @@ Other scripts: `npm run dev` (auto-reload), `npm test`, `npm run typecheck`, `np
 Select something, then right-click it and choose **Clip to Markdown**. The context menu is the only way to clip: the toolbar icon opens the editor instead (see below). A message in the top right corner of the page confirms that the file was written and where it is. Click it to dismiss it.
 
 - Green: saved.
-- Amber: saved, but something went wrong, such as an image that could not be saved.
+- Amber: saved, but something went wrong, such as a page copy or an image that could not be saved.
 - Red: not saved, and why.
 
 The icon shows the same thing as a check mark or an exclamation mark (hover over it for the reason), since Chrome does not allow messages on some pages.
@@ -41,15 +41,20 @@ The editor shows the extension's own copy of the file, for the same reason as ab
 
 Chrome does not allow the editor on `chrome://` pages, the New Tab page, the Chrome Web Store, or the PDF viewer. There the toolbar icon shows a red exclamation mark instead; hover over it for the reason.
 
-## Where files go
+## Options
 
-Set the folder in the extension's options (right-click the icon, **Options**). Chrome only lets extensions save inside the Downloads folder, so it is a path relative to that; the default is `web-clips`.
+Right-click the toolbar icon and choose **Options**. Click **Save** after making changes; they apply from the next clip on.
+
+- **Save clips to this folder inside Downloads**: Chrome only lets extensions save inside the Downloads folder, so this is a path relative to that. The default is `web-clips`.
+- **Download separate Images for Markdown**: whether the images in the selection are also saved in an `img` folder and shown in the Markdown. This is off by default, so images are only in the page copy. See [Images](#images).
+
+## Where files go
 
 Each clip gets its own folder, such as `web-clips/2026-11-29--15-04-05/`, with:
 
 - `2026-11-29--15-04-05.md`: the selection as Markdown.
 - `2026-11-29--15-04-05.mhtml`: a copy of the whole page.
-- `img`: the images in the selection, if there are any, as `image-01.jpg`, `image-02.png`, ...
+- `img`: the images in the selection, as `image-01.jpg`, `image-02.png`, ... Only if **Download separate Images for Markdown** is on.
 
 If neither a page copy nor an image could be saved, there is only `web-clips/2026-11-29--15-04-05.md`, without a folder.
 
@@ -73,7 +78,7 @@ Markdown cannot show borders, columns and other layout, so it is not always clea
 
 ## Short lines
 
-Lines with fewer than 6 characters, not counting spaces, are left out, such as the "Reply" and "2h" that social media pages are full of. This goes for headings and list items too. Short words within a longer line are kept, and so are pictures, tables and code blocks. If you select nothing but short lines, they are all kept.
+Lines with fewer than 6 characters, not counting spaces, are left out, such as the "Reply" and "2h" that social media pages are full of. This goes for headings and list items too. Short words within a longer line are kept, and so are tables, code blocks and any pictures in the Markdown. If you select nothing but short lines, they are all kept.
 
 ## Spaces at the start of a line
 
@@ -89,7 +94,7 @@ Each address is linked once per clip, including what is appended to it. Where th
 More about it (link above)
 ```
 
-Links to the same address that directly follow each other, such as a picture and the title below it, become a single link around both:
+Links to the same address that directly follow each other, such as a picture and the title below it, become a single link around both (here with separate images on):
 
 ```md
 [![image](img/image-01.jpg) Some page](https://somesite.com/page1)
@@ -102,6 +107,10 @@ They stay separate, with "(link above)", when they are in different list items o
 Links are always written with `https://`, even if the page has `http://`, so that the two count as the same address. Apart from that, addresses have to match exactly: `page1` and `page1#comments` are different links.
 
 ## Images
+
+By default, the Markdown has no images at all: they are only in the [page copy](#page-copies). Links with nothing but an image in them are left out of the Markdown too.
+
+To have images in the Markdown as well, turn on **Download separate Images for Markdown** in the [options](#options). The rest of this section is about what happens then. The setting applies to each clip and each appended selection as it is made, so changing it does not affect what is already in a file.
 
 Images already loaded by the page are taken from the browser's memory (`chrome.pageCapture`). Any that are not are downloaded once. If that fails too, the Markdown links to the original URL.
 

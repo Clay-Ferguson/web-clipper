@@ -7,7 +7,7 @@ import { readMhtmlImages } from '@/utils/mhtml';
 import { clipHeader, timestamp } from '@/utils/naming';
 import { getLastClip } from '@/utils/last-clip';
 import { fileExists, showDownloadUi, withSaving } from '@/utils/save';
-import { getFolder } from '@/utils/settings';
+import { getFolder, getSeparateImages } from '@/utils/settings';
 import { showToast, type ToastKind } from '@/utils/toast';
 import type { ClipImage, ClipResult, ImageData64, SaveReport } from '@/utils/types';
 
@@ -140,7 +140,7 @@ async function clipTab(tab: Tab, mode: Mode): Promise<SaveReport> {
   const tabId = tab.id;
   // Taken from the text itself, so that a link removed in the editor no longer counts.
   const linked = mode === 'append' ? linkedUrls((await getLastClip())?.markdown ?? '') : [];
-  const clip = await readSelection(tabId, linked);
+  const clip = await readSelection(tabId, linked, await getSeparateImages());
   const url = tab.url ?? '';
 
   const captured = await capturePage(tabId);
@@ -156,7 +156,7 @@ async function clipTab(tab: Tab, mode: Mode): Promise<SaveReport> {
   return report;
 }
 
-async function readSelection(tabId: number, linked: string[]): Promise<ClipResult> {
+async function readSelection(tabId: number, linked: string[], separateImages: boolean): Promise<ClipResult> {
   // Cheap check in every frame, so the converter is injected into one frame only.
   const probes = await browser.scripting
     .executeScript({
@@ -180,10 +180,11 @@ async function readSelection(tabId: number, linked: string[]): Promise<ClipResul
   // Always set, since an earlier clip of the same page may have left its own list.
   await browser.scripting.executeScript({
     target: { tabId, frameIds: [frame.frameId] },
-    func: (urls: string[]) => {
+    func: (urls: string[], images: boolean) => {
       globalThis.webClipperLinkedUrls = urls;
+      globalThis.webClipperSeparateImages = images;
     },
-    args: [linked],
+    args: [linked, separateImages],
   });
   const [injection] = await browser.scripting.executeScript({
     target: { tabId, frameIds: [frame.frameId] },

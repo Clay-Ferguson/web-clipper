@@ -3,6 +3,7 @@ import { linkImages } from '@/utils/assemble';
 import { linkedUrls } from '@/utils/links';
 import { trimTypedLineStarts } from '@/utils/line-starts';
 import { toMarkdown } from '@/utils/markdown';
+import { removeImages } from '@/utils/remove-images';
 import { copySelection, selectedFieldText } from '@/utils/selection';
 
 type Point = [Node, number];
@@ -351,5 +352,32 @@ describe('text fields', () => {
     const b = document.querySelector<HTMLInputElement>('#b')!;
     b.setSelectionRange(0, 3);
     expect(selectedFieldText(b)).toBe('');
+  });
+});
+
+describe('without separate images', () => {
+  const IMG = '<img src="/a.png" alt="alt text">';
+  const without = (html: string) => {
+    const { root } = clipAll(html);
+    removeImages(root);
+    return toMarkdown(root, 'n');
+  };
+
+  it('leaves out images, but not the text around them', () => {
+    expect(without(`<p>one${IMG}two</p><figure>${IMG}<figcaption>A caption</figcaption></figure><p>${IMG}</p>`)).toBe(
+      'one two\n\nA caption\n',
+    );
+  });
+  it('leaves no empty links, list items or table cells out of place', () => {
+    expect(without(`<p>Some text <a href="/x">${IMG}${IMG}</a></p><p><a href="/y">${IMG} A title</a></p>`)).toBe(
+      'Some text\n\n[A title](https://localhost:3000/y)\n',
+    );
+    expect(without(`<ul><li>${IMG}</li><li>${IMG} An item</li></ul>`)).toBe('-   An item\n');
+    expect(without(`<table><tr><th>Name</th><th>Photo</th></tr><tr><td>Maria</td><td>${IMG}</td></tr></table>`)).toMatch(
+      /^\| Name \| Photo \|\n\| --- \| --- \|\n\| Maria \| +\|\n$/,
+    );
+  });
+  it('has nothing to write when only a picture was selected', () => {
+    expect(without(IMG).trim()).toBe('');
   });
 });

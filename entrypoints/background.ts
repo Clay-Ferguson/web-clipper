@@ -14,7 +14,7 @@ import type { ClipImage, ClipResult, ImageData64, SaveReport } from '@/utils/typ
 type Mode = 'new' | 'append';
 type Tab = { id?: number; url?: string };
 
-const DEFAULT_TITLE = 'Edit Last Clip';
+const DEFAULT_TITLE = 'Markdown: Edit Last Clip';
 
 export default defineBackground(() => {
   // In case the worker was stopped halfway through a clip.
@@ -24,23 +24,23 @@ export default defineBackground(() => {
     browser.contextMenus.removeAll(() => {
       browser.contextMenus.create({
         id: 'clip-selection',
-        title: 'Clip to Markdown',
+        title: 'Markdown: New Clip',
         contexts: ['selection'],
       });
       browser.contextMenus.create({
         id: 'append-to-last-clip',
-        title: 'Append to last Clip',
+        title: 'Markdown: Append to Last Clip',
         contexts: ['selection'],
+      });
+      browser.contextMenus.create({
+        id: 'edit-last-clip',
+        title: 'Markdown: Edit Last Clip',
+        contexts: ['all'],
       });
       // These need no selection, so they are offered wherever the page is right-clicked.
       browser.contextMenus.create({
         id: 'save-entire-page',
-        title: 'Save Entire Page',
-        contexts: ['all'],
-      });
-      browser.contextMenus.create({
-        id: 'edit-last-clip',
-        title: 'Edit Last Clip',
+        title: 'MHTML: Save Entire Page',
         contexts: ['all'],
       });
     });

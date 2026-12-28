@@ -19,6 +19,6 @@ export default defineConfig({
     // images the browser does not already have in memory.
     host_permissions: ['<all_urls>'],
     // Clicking the icon opens the editor for the last clip; clipping is only in the context menu.
-    action: { default_title: 'Edit Last Clip' },
+    action: { default_title: 'Markdown: Edit Last Clip' },
   },
 });

@@ -1,6 +1,6 @@
 # Web Clipper
 
-A Chrome Web Browser extension that saves the selected part of a web page as Markdown, with a copy of the whole page, in one click. The Markdown is for searching, and the copy shows the page as it was, with its images and layout. The images can also be saved separately (see [Options](#options)). Select what you want to save, then right-click the selection and click the "Web Clipper -> Clip to Markdown" menu item, to save the content into your Downloads Folder.
+A Chrome Web Browser extension that saves the selected part of a web page as Markdown, with a copy of the whole page, in one click. The Markdown is for searching, and the copy shows the page as it was, with its images and layout. The images can also be saved separately (see [Options](#options)). Select what you want to save, then right-click the selection and click the "Web Clipper -> Markdown: New Clip" menu item, to save the content into your Downloads Folder.
 
 ## Build and install
 
@@ -15,7 +15,7 @@ Other scripts: `npm run dev` (auto-reload), `npm test`, `npm run typecheck`, `np
 
 ## Use
 
-Select something, then right-click it and choose **Clip to Markdown**. The context menu is the only way to clip: the toolbar icon opens the editor instead (see below). A message in the top right corner of the page confirms that the file was written and where it is. Click it to dismiss it.
+Select something, then right-click it and choose **Markdown: New Clip**. The context menu is the only way to clip: the toolbar icon opens the editor instead (see below). A message in the top right corner of the page confirms that the file was written and where it is. Click it to dismiss it.
 
 - Green: saved.
 - Amber: saved, but something went wrong, such as a page copy or an image that could not be saved.
@@ -25,13 +25,13 @@ The icon shows the same thing as a check mark or an exclamation mark (hover over
 
 ### Saving the entire page
 
-Right-click anywhere on the page and choose **Save Entire Page** to save the whole page as a single `.mhtml` file, without Markdown. Nothing needs to be selected, and a selection makes no difference. See [Page copies](#page-copies) for what is in the file.
+Right-click anywhere on the page and choose **MHTML: Save Entire Page** to save the whole page as a single `.mhtml` file, without Markdown. Nothing needs to be selected, and a selection makes no difference. See [Page copies](#page-copies) for what is in the file.
 
-It is separate from your clips: **Append to last Clip** and **Edit Last Clip** still work on the last clip you made.
+It is separate from your clips: **Markdown: Append to Last Clip** and **Markdown: Edit Last Clip** still work on the last clip you made.
 
 ### Adding to a clip
 
-To collect several selections in one file, clip the first one as usual, then right-click each of the others and choose **Append to last Clip**. Each is added to the end of the most recent clip, below a `---` line. If the selection comes from a page whose address is not in the file yet, that address goes on its own line at the top of the appended part. Chrome groups the extension's menu items under a **Web Clipper** submenu.
+To collect several selections in one file, clip the first one as usual, then right-click each of the others and choose **Markdown: Append to Last Clip**. Each is added to the end of the most recent clip, below a `---` line. If the selection comes from a page whose address is not in the file yet, that address goes on its own line at the top of the appended part. Chrome groups the extension's menu items under a **Web Clipper** submenu.
 
 The copy of the page is updated too, or a new one is added if the address is different (see [Page copies](#page-copies)).
 
@@ -41,7 +41,7 @@ If the clip does not have its own folder yet and an appended selection needs one
 
 ### Editing the last clip
 
-Click the toolbar icon, or right-click anywhere on the page and choose **Edit Last Clip**, to open the most recent clip in a dialog over the page, in a fixed-width font. Change the text, then click **Save** (or press `Ctrl+S`) to write the file again, or **Cancel** (or press `Esc`) to close it without saving.
+Click the toolbar icon, or right-click anywhere on the page and choose **Markdown: Edit Last Clip**, to open the most recent clip in a dialog over the page, in a fixed-width font. Change the text, then click **Save** (or press `Ctrl+S`) to write the file again, or **Cancel** (or press `Esc`) to close it without saving.
 
 The editor shows the extension's own copy of the file, for the same reason as above: edits made to the file in another program are not shown, and saving overwrites them. If something is appended to the clip while the editor is open, saving is refused so that the appended part is not lost; open the editor again.
 
@@ -62,7 +62,7 @@ Each clip gets its own folder, such as `web-clips/2026-11-29--15-04-05/`, with:
 - `2026-11-29--15-04-05.mhtml`: a copy of the whole page.
 - `img`: the images in the selection, as `image-01.jpg`, `image-02.png`, ... Only if **Download separate Images for Markdown** is on.
 
-**Save Entire Page** saves only `web-clips/2026-11-29--15-04-05.mhtml`, without a folder.
+**HMTML: Save Entire Page** saves only `web-clips/2026-11-29--15-04-05.mhtml`, without a folder.
 
 If neither a page copy nor an image could be saved for a clip, there is only `web-clips/2026-11-29--15-04-05.md`, without a folder.
 

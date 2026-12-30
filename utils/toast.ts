@@ -55,7 +55,7 @@ export function showToast(kind: ToastKind, title: string, details: string[]): vo
   host.popover = 'manual';
   host.showPopover?.();
 
-  const visibleFor = kind === 'success' ? 9000 : 24000;
+  const visibleFor = 3000;
   setTimeout(() => {
     const fade = host.animate?.({ opacity: [1, 0] }, { duration: 300, fill: 'forwards' });
     if (fade) fade.onfinish = () => host.remove();

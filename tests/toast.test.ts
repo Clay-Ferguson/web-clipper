@@ -27,22 +27,19 @@ describe('toast', () => {
     expect(host()!.textContent).toBe('');
   });
 
-  it('goes away by itself, later when there is a problem', () => {
-    showToast('success', 'Saved', []);
-    vi.advanceTimersByTime(9500);
-    expect(host()).toBeNull();
-    showToast('error', 'Could not save', ['why']);
-    vi.advanceTimersByTime(23500);
+  it.each(['success', 'warning', 'error'] as const)('goes away by itself after three seconds (%s)', (kind) => {
+    showToast(kind, 'title', ['why']);
+    vi.advanceTimersByTime(2900);
     expect(host()).not.toBeNull();
-    vi.advanceTimersByTime(1000);
+    vi.advanceTimersByTime(200);
     expect(host()).toBeNull();
   });
 
   it('replaces the previous toast, whose timer does not cut the new one short', () => {
     showToast('success', 'first', []);
-    vi.advanceTimersByTime(6000);
+    vi.advanceTimersByTime(2000);
     showToast('success', 'second', []);
-    vi.advanceTimersByTime(6000);
+    vi.advanceTimersByTime(2000);
     expect(document.querySelectorAll('#web-clipper-toast')).toHaveLength(1);
     expect(root.textContent).toBe('second');
   });

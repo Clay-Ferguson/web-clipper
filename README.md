@@ -9,6 +9,8 @@ npm install
 npm run build
 ```
 
+Or run `./build.sh`, which also runs the type check and the tests first, and stops if either fails.
+
 In Chrome, open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and choose `.output/chrome-mv3`. After rebuilding, click the reload arrow on the extension's card.
 
 Other scripts: `npm run dev` (auto-reload), `npm test`, `npm run typecheck`, `npm run zip`.

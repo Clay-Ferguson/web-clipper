@@ -12,8 +12,6 @@ export interface ClipResult {
   markdown: string;
   nonce: string;
   images: ClipImage[];
-  /** The addresses the Markdown would link to if it had no images. Absent if it has none anyway. */
-  textLinks?: string[];
 }
 
 /**
@@ -28,8 +26,6 @@ export interface ClipDraft {
   name: string;
   nonce: string;
   images: ClipImage[];
-  /** See `ClipResult`. */
-  textLinks?: string[];
   /**
    * Only for an append: the download id of the last clip, to detect a change in the meantime.
    * Absent rather than null for a new clip, since Chrome drops nulls from what it hands to a page.

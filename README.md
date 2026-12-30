@@ -1,6 +1,6 @@
 # Web Clipper
 
-A Chrome Web Browser extension that saves the selected part of a web page as Markdown, with a copy of the whole page. The Markdown is for searching, and the copy shows the page as it was, with its images and layout. The images are saved separately too, unless you turn that off (see [Images](#images)). Select what you want to save, then right-click the selection and click the "Web Clipper -> Markdown: New Clip" menu item. The Markdown opens in an editor, where you can check it and add notes. Check **Include MHTML File** if you want the copy of the whole page too, then click **Save** to save into your Downloads Folder.
+A Chrome Web Browser extension that saves the selected part of a web page as Markdown, with a copy of the whole page. The Markdown is for searching, and the copy shows the page as it was, with its images and layout. The images in the selection are saved separately too (see [Images](#images)). Select what you want to save, then right-click the selection and click the "Web Clipper -> Markdown: New Clip" menu item. The Markdown opens in an editor, where you can check it and add notes. Check **Include MHTML File** if you want the copy of the whole page too, then click **Save** to save into your Downloads Folder.
 
 ## Build and install
 
@@ -20,8 +20,6 @@ Other scripts: `npm run dev` (auto-reload), `npm test`, `npm run typecheck`, `np
 Select something, then right-click it and choose **Markdown: New Clip**. The Markdown opens in an editor over the page, so you can see what is about to be saved, change it, and add notes of your own. Click **Save** (or press `Ctrl+S`) to save the clip, or **Cancel** (or press `Esc`) to drop it. Nothing is written until you click **Save**.
 
 To save a copy of the whole page as well, check **Include MHTML File** below the text before you click **Save**. It is unchecked each time the editor opens. The copy is made when you click **Save**. See [Page copies](#page-copies).
-
-Next to it is **Save Images**, for the images in the selection. It is checked each time the editor opens; uncheck it to save the Markdown without them. See [Images](#images).
 
 The context menu is the only way to clip: the toolbar icon opens the last clip in the editor instead (see [Editing the last clip](#editing-the-last-clip)). A message in the top right corner of the page confirms that the file was written and where it is. Click it to dismiss it.
 
@@ -69,7 +67,7 @@ A clip is a single file, such as `web-clips/2026-11-29--15-04-05.md`, unless it 
 
 - `2026-11-29--15-04-05.md`: the selection as Markdown.
 - `2026-11-29--15-04-05.mhtml`: a copy of the whole page. Only if you checked **Include MHTML File**.
-- `img`: the images in the selection, as `image-01.jpg`, `image-02.png`, ... Only if **Save Images** was checked.
+- `img`: the images in the selection, as `image-01.jpg`, `image-02.png`, ...
 
 **HMTML: Save Entire Page** saves only `web-clips/2026-11-29--15-04-05.mhtml`, without a folder.
 
@@ -125,7 +123,7 @@ Each address is linked once per clip, including what is appended to it. Where th
 More about it (link above)
 ```
 
-Links to the same address that directly follow each other, such as a picture and the title below it, become a single link around both (here with **Save Images** checked):
+Links to the same address that directly follow each other, such as a picture and the title below it, become a single link around both:
 
 ```md
 [![image](img/image-01.jpg) Some page](https://somesite.com/page1)
@@ -139,11 +137,9 @@ Links are always written with `https://`, even if the page has `http://`, so tha
 
 ## Images
 
-The images in the selection are saved in an `img` folder and shown in the Markdown, as long as **Save Images** is checked in the editor. It is checked each time the editor opens.
+The images in the selection are saved in an `img` folder and shown in the Markdown.
 
 The images are saved when you click **Save**. Until then they have placeholders in the text, such as `![photo](webclip-1x2y3z-0-image)`, which become links to the files. Leave the placeholders as they are, or delete an image's whole `![...](...)` to leave that image out.
-
-If you uncheck **Save Images**, the placeholders stay visible in the editor, but they are taken out of the text when you click **Save**. The images are then only in the [page copy](#page-copies), if you include one. Links with nothing but an image in them are left out too, unless a "(link above)" refers to them: those keep the image's description as their text. When appending, this only concerns the selection being added, not images that are already in the file.
 
 Images already loaded by the page are taken from the browser's memory (`chrome.pageCapture`). Any that are not are downloaded once. If that fails too, the Markdown links to the original URL.
 

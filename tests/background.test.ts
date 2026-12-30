@@ -88,8 +88,8 @@ async function open(menuItemId: string) {
   return editors.at(-1)!;
 }
 /** Clicks Save in the editor, and waits for the message. */
-const saveEditor = ([, markdown, request]: (typeof editors)[number], includePage = false, saveImages = true) =>
-  result(() => send({ ...request, target: 'background', markdown, includePage, saveImages }, { id: browser.runtime.id, tab }));
+const saveEditor = ([, markdown, request]: (typeof editors)[number], includePage = false) =>
+  result(() => send({ ...request, target: 'background', markdown, includePage }, { id: browser.runtime.id, tab }));
 const clip = async (menuItemId: string, includePage = false) => saveEditor(await open(menuItemId), includePage);
 const choose = (menuItemId: string) => result(() => click({ menuItemId }, tab));
 
@@ -191,34 +191,6 @@ describe('editor before saving', () => {
     expect((await saveEditor([file, markdown.replace(link(0), 'gone'), request]))[0]).toBe('success');
     expect(markdownFile()).toContain('gone ![p](img/image-01.png)\n');
     expect([...files].filter(([path]) => path.includes('/img/')).map(([, content]) => content)).toEqual(['b']);
-  });
-});
-
-describe('Save Images unchecked', () => {
-  const url = `data:image/png;base64,${btoa('a')}`;
-  beforeEach(() => {
-    clipResult = { markdown: `text\n\n![p](${imageToken('n', 0)})\n`, nonce: 'n', images: [{ memoryUrls: [], url }], textLinks: [] };
-  });
-
-  it('saves only the Markdown, without images, and captures nothing', async () => {
-    capture = vi.fn(async () => new Blob(['page']));
-    const [file, markdown, request] = await open('clip-selection');
-    expect((await saveEditor([file, `${markdown}\nmy note\n`, request], false, false))[0]).toBe('success');
-    expect(paths()).toEqual(['web-clips/STAMP.md']);
-    expect(markdownFile()).toMatch(/\n\ntext\n\nmy note\n$/);
-    expect(capture).not.toHaveBeenCalled();
-  });
-
-  it('can still include the page', async () => {
-    expect((await saveEditor(await open('clip-selection'), true, false))[0]).toBe('success');
-    expect(paths()).toEqual(['web-clips/STAMP/STAMP.md', 'web-clips/STAMP/STAMP.mhtml']);
-  });
-
-  it('leaves the images of earlier clips alone on an append', async () => {
-    await clip('clip-selection');
-    await saveEditor(await open('append-to-last-clip'), false, false);
-    expect(markdownFile()).toMatch(/!\[p\]\(img\/image-01\.png\)\n\n---\ntext\n$/);
-    expect(paths().filter((path) => path.includes('/img/'))).toHaveLength(1);
   });
 });
 

@@ -1,4 +1,4 @@
-import { dropUnusedImages, withoutImages } from '@/utils/assemble';
+import { dropUnusedImages } from '@/utils/assemble';
 import { bytesToBase64 } from '@/utils/base64';
 import {
   appendedText,
@@ -273,7 +273,7 @@ async function clipTab(
   const last = mode === 'append' ? await requireLastClip('There is no clip to append to yet.') : null;
   // Taken from the text itself, so that a link removed in the editor no longer counts.
   const linked = last ? linkedUrls(last.markdown) : [];
-  const { markdown, nonce, images, textLinks } = await readSelection(tabId, linked).catch(async (error) => {
+  const { markdown, nonce, images } = await readSelection(tabId, linked).catch(async (error) => {
     // Some pages reload themselves every few minutes, which also clears the selection.
     const before = await clicked;
     if (!before || (await documentId(tabId)) === before) throw error;
@@ -282,20 +282,19 @@ async function clipTab(
   const url = tab.url ?? '';
   const name = timestamp(date);
   const text = last ? appendedText(last, markdown, url) : clipHeader(url, date) + markdown;
-  const draft: ClipDraft = { mode, url, name, nonce, images, textLinks, downloadId: last?.downloadId };
+  const draft: ClipDraft = { mode, url, name, nonce, images, downloadId: last?.downloadId };
   await injectEditor(tabId, last?.file ?? `${name}.md`, text, { type: 'save-draft', draft });
 }
 
-/** Saves the text from the editor, which has closed by now, with the images and a copy of the page if they were checked. */
+/** Saves the text from the editor, which has closed by now, with its images, and a copy of the page if that was checked. */
 async function writeDraft(
   tab: Tab,
-  { markdown, draft, includePage, saveImages }: DraftMessage,
+  { markdown, draft, includePage }: DraftMessage,
 ): Promise<SaveReport> {
   if (tab.id === undefined) throw new Error('No page to clip.');
   const tabId = tab.id;
   const { url, name, nonce, downloadId } = draft;
-  const edited: ClipResult = { markdown, nonce, images: draft.images, textLinks: draft.textLinks };
-  const clip = saveImages ? dropUnusedImages(edited) : withoutImages(edited);
+  const clip = dropUnusedImages({ markdown, nonce, images: draft.images });
 
   // The Markdown matters most, so it is saved even without the page copy.
   let captured: Uint8Array | null = null;

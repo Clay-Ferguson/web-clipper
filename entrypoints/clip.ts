@@ -1,5 +1,6 @@
 import { describeError, errorMessage } from '@/utils/errors';
 import { trimTypedLineStarts } from '@/utils/line-starts';
+import { linkedUrls } from '@/utils/links';
 import { toMarkdown } from '@/utils/markdown';
 import { removeImages } from '@/utils/remove-images';
 import { copySelection, selectedFieldText } from '@/utils/selection';
@@ -24,13 +25,17 @@ async function clip(): Promise<ClipResult | null> {
   const content = selection && copySelection(selection);
   if (!content) return null;
 
-  if (!globalThis.webClipperSeparateImages) {
-    removeImages(content.root);
-    content.images = [];
+  const linked = globalThis.webClipperLinkedUrls;
+  let textLinks: string[] | undefined;
+  if (content.images.length) {
+    // Whether to save the images is only decided in the editor. See withoutImages().
+    const plain = content.root.cloneNode(true) as HTMLElement;
+    removeImages(plain);
+    textLinks = linkedUrls(toMarkdown(plain, nonce, linked));
   }
-  const markdown = toMarkdown(content.root, nonce, globalThis.webClipperLinkedUrls);
+  const markdown = toMarkdown(content.root, nonce, linked);
   await Promise.all(content.images.map(inlineBlob));
-  return { markdown, nonce, images: content.images };
+  return { markdown, nonce, images: content.images, textLinks };
 }
 
 /** blob: URLs belong to the page, so only this script can read them. */

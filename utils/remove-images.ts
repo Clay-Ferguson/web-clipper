@@ -1,5 +1,5 @@
 /**
- * Takes out all images, for when they are only kept in the page copy, along with links that
+ * Takes out all images, to see what the Markdown would link to without them, along with links that
  * have nothing else in them, which would be written as "[](address)". Changes `root`.
  */
 export function removeImages(root: HTMLElement): void {

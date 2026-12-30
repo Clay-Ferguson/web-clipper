@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { linkImages } from '@/utils/assemble';
+import { linkImages, withoutImages } from '@/utils/assemble';
 import { linkedUrls } from '@/utils/links';
 import { trimTypedLineStarts } from '@/utils/line-starts';
 import { toMarkdown } from '@/utils/markdown';
@@ -355,12 +355,18 @@ describe('text fields', () => {
   });
 });
 
-describe('without separate images', () => {
+describe('without images', () => {
   const IMG = '<img src="/a.png" alt="alt text">';
-  const without = (html: string) => {
-    const { root } = clipAll(html);
-    removeImages(root);
-    return toMarkdown(root, 'n');
+  /** As clip.js does it, with the images taken out on Save. `edit` is what was changed in the editor. */
+  const without = (html: string, edit = (text: string) => text, linked: string[] = []) => {
+    const { root, images } = clipAll(html);
+    const plain = root.cloneNode(true) as HTMLElement;
+    removeImages(plain);
+    const textLinks = linkedUrls(toMarkdown(plain, 'n', linked));
+    const clip = withoutImages({ markdown: edit(toMarkdown(root, 'n', linked)), nonce: 'n', images, textLinks });
+    expect(clip.images).toEqual([]);
+    expect(clip.markdown).not.toContain('webclip-');
+    return clip.markdown;
   };
 
   it('leaves out images, but not the text around them', () => {
@@ -379,5 +385,32 @@ describe('without separate images', () => {
   });
   it('has nothing to write when only a picture was selected', () => {
     expect(without(IMG).trim()).toBe('');
+  });
+  it('keeps words apart, and what else is in a link or list item', () => {
+    expect(without(`<p>Some words${IMG}and more</p>`)).toBe('Some words and more\n');
+    expect(without(`<h2><a href="/y">${IMG} A title</a></h2>`)).toMatch(/^## +\[A title\]\(https:\/\/localhost:3000\/y\)\n$/);
+    expect(without(`<h2>${IMG}</h2><p>Some text</p>`)).toBe('Some text\n');
+    expect(without(`<p>First text</p><h2>${IMG}</h2><p>Some text</p>`)).toBe('First text\n\nSome text\n');
+    expect(without(`<p>Some words${IMG}${IMG}and more</p>`)).toBe('Some words and more\n');
+    expect(without(`<ul><li><p>${IMG}</p><p>Some text</p></li><li>An item</li></ul>`)).toMatch(/^-   Some text\n\s*-   An item\n$/);
+  });
+  it('leaves bold text and links intact', () => {
+    expect(without(`<p><b>${IMG} A title</b> and text</p>`)).toBe('**A title** and text\n');
+    expect(without(`<p><b>A title ${IMG}</b> and text</p>`)).toBe('**A title** and text\n');
+    expect(without(`<p><a href="/y"><b>${IMG} A title</b></a></p>`)).toBe('[**A title**](https://localhost:3000/y)\n');
+    expect(without(`<p>Some text</p><p><b>${IMG}</b></p><p><b><a href="/y">${IMG}</a></b></p>`)).toBe('Some text\n');
+  });
+  it('keeps the address of an image that "(link above)" refers to', () => {
+    expect(without(`<p><a href="/x">${IMG}</a></p><p>Some text</p><p><a href="/x">A title</a></p>`)).toBe(
+      '[alt text](https://localhost:3000/x)\n\nSome text\n\nA title (link above)\n',
+    );
+  });
+  it('leaves no "(link above)" of an image on its own', () => {
+    const html = `<p>Some text</p><p><a href="/x">${IMG}</a></p><p>More text</p>`;
+    expect(without(html, undefined, ['https://localhost:3000/x'])).toBe('Some text\n\nMore text\n');
+  });
+  it('keeps what was typed in the editor, and images that were in the file already', () => {
+    const edit = (text: string) => `![old](img/image-01.png)\n\n- \n\n${text}\nmy note\n`;
+    expect(without(`<p>Some text</p><p>${IMG}</p>`, edit)).toBe('![old](img/image-01.png)\n\n- \n\nSome text\n\nmy note\n');
   });
 });

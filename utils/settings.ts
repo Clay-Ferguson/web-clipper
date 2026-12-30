@@ -29,13 +29,3 @@ export async function getFolder(): Promise<string> {
 export async function setFolder(folder: string): Promise<void> {
   await browser.storage.sync.set({ folder: normalizeFolder(folder) });
 }
-
-/** Whether images are also saved in the img folder and shown in the Markdown. Off by default. */
-export async function getSeparateImages(): Promise<boolean> {
-  const { separateImages } = await browser.storage.sync.get('separateImages');
-  return separateImages === true;
-}
-
-export async function setSeparateImages(separateImages: boolean): Promise<void> {
-  await browser.storage.sync.set({ separateImages });
-}

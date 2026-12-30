@@ -1,8 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import html from '@/entrypoints/options/index.html?raw';
-import { getFolder, getSeparateImages } from '@/utils/settings';
+import { getFolder } from '@/utils/settings';
 
-const checkbox = () => document.querySelector<HTMLInputElement>('#separate-images')!;
 const folder = () => document.querySelector<HTMLInputElement>('#folder')!;
 
 /** Opens the page anew, and waits until it shows the settings. */
@@ -21,19 +20,15 @@ async function save(): Promise<void> {
 beforeEach(() => browser.storage.sync.clear());
 
 describe('options page', () => {
-  it('has separate images off at first, and remembers a change once saved', async () => {
+  it('shows the folder, and remembers a change once saved', async () => {
     await open();
-    expect(checkbox().checked).toBe(false);
-    checkbox().checked = true;
-    expect(await getSeparateImages()).toBe(false);
-    await save();
-    expect(await getSeparateImages()).toBe(true);
+    expect(folder().value).toBe('web-clips');
+    folder().value = 'notes/clips/';
     expect(await getFolder()).toBe('web-clips');
+    await save();
+    expect(await getFolder()).toBe('notes/clips');
 
     await open();
-    expect(checkbox().checked).toBe(true);
-    checkbox().checked = false;
-    await save();
-    expect(await getSeparateImages()).toBe(false);
+    expect(folder().value).toBe('notes/clips');
   });
 });

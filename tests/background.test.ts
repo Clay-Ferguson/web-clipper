@@ -4,7 +4,7 @@ import type { EditorRequest } from '@/utils/editor';
 import { imageToken } from '@/utils/types';
 
 /** Runs the real background worker against a stand-in for Chrome. */
-type Call = { func?: { name: string }; files?: string[]; args?: unknown[] };
+type Call = { func?: { name: string }; files?: string[]; args?: unknown[]; injectImmediately?: boolean };
 let click: (info: object, tab: object) => void;
 let send: (message: object, sender: object) => void;
 let editors: [file: string, markdown: string, request: EditorRequest][];
@@ -13,6 +13,9 @@ let toasts: [kind: string, title: string, details: string[]][];
 let capture: () => Promise<Blob | undefined>;
 let clipResult: unknown;
 let failDownloads: string | undefined;
+/** Changes when the page is reloaded. */
+let pageId: string;
+let readPage: () => Promise<unknown>;
 
 const tab = { id: 7, url: 'https://e.com/page' };
 const event = () => ({ addListener: () => {}, removeListener: () => {} });
@@ -28,6 +31,8 @@ beforeEach(async () => {
   capture = async () => new Blob(['page']);
   clipResult = { markdown: 'text\n', nonce: 'n', images: [] };
   failDownloads = undefined;
+  pageId = 'first';
+  readPage = async () => clipResult;
   await browser.storage.local.clear();
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -45,11 +50,13 @@ beforeEach(async () => {
       setTitle: async () => {},
     },
     scripting: {
-      executeScript: async ({ func, files: scripts, args }: Call) => {
+      executeScript: async ({ func, files: scripts, args, injectImmediately }: Call) => {
+        // Chrome waits for every frame to load without this, and an ad may never do so.
+        if (!injectImmediately) return new Promise(() => {});
         if (func?.name === 'showToast') toasts.push(args as (typeof toasts)[number]);
         if (func?.name === 'showEditor') editors.push(intoPage(args!) as unknown as (typeof editors)[number]);
-        if (scripts) return [{ result: clipResult }];
-        return [{ frameId: 0, result: { focused: true } }];
+        if (scripts) return [{ result: await readPage() }];
+        return [{ frameId: 0, documentId: pageId, result: { focused: true } }];
       },
     },
     downloads: {
@@ -81,8 +88,8 @@ async function open(menuItemId: string) {
   return editors.at(-1)!;
 }
 /** Clicks Save in the editor, and waits for the message. */
-const saveEditor = ([, markdown, request]: (typeof editors)[number], includePage = false) =>
-  result(() => send({ ...request, target: 'background', markdown, includePage }, { id: browser.runtime.id, tab }));
+const saveEditor = ([, markdown, request]: (typeof editors)[number], includePage = false, saveImages = true) =>
+  result(() => send({ ...request, target: 'background', markdown, includePage, saveImages }, { id: browser.runtime.id, tab }));
 const clip = async (menuItemId: string, includePage = false) => saveEditor(await open(menuItemId), includePage);
 const choose = (menuItemId: string) => result(() => click({ menuItemId }, tab));
 
@@ -187,6 +194,34 @@ describe('editor before saving', () => {
   });
 });
 
+describe('Save Images unchecked', () => {
+  const url = `data:image/png;base64,${btoa('a')}`;
+  beforeEach(() => {
+    clipResult = { markdown: `text\n\n![p](${imageToken('n', 0)})\n`, nonce: 'n', images: [{ memoryUrls: [], url }], textLinks: [] };
+  });
+
+  it('saves only the Markdown, without images, and captures nothing', async () => {
+    capture = vi.fn(async () => new Blob(['page']));
+    const [file, markdown, request] = await open('clip-selection');
+    expect((await saveEditor([file, `${markdown}\nmy note\n`, request], false, false))[0]).toBe('success');
+    expect(paths()).toEqual(['web-clips/STAMP.md']);
+    expect(markdownFile()).toMatch(/\n\ntext\n\nmy note\n$/);
+    expect(capture).not.toHaveBeenCalled();
+  });
+
+  it('can still include the page', async () => {
+    expect((await saveEditor(await open('clip-selection'), true, false))[0]).toBe('success');
+    expect(paths()).toEqual(['web-clips/STAMP/STAMP.md', 'web-clips/STAMP/STAMP.mhtml']);
+  });
+
+  it('leaves the images of earlier clips alone on an append', async () => {
+    await clip('clip-selection');
+    await saveEditor(await open('append-to-last-clip'), false, false);
+    expect(markdownFile()).toMatch(/!\[p\]\(img\/image-01\.png\)\n\n---\ntext\n$/);
+    expect(paths().filter((path) => path.includes('/img/'))).toHaveLength(1);
+  });
+});
+
 describe('error reporting', () => {
   it('writes no error file when all goes well', async () => {
     expect((await clip('clip-selection', true))[0]).toBe('success');
@@ -266,6 +301,36 @@ describe('error reporting', () => {
     expect(details[0]).toBe('The selection could not be converted: bad table');
     expect(paths()).toContain('web-clips/STAMP-error.txt');
     expect(errorFile()).toContain('Caused by: TypeError: bad table\n    at x');
+  });
+
+  it('says so when the page was reloaded before the selection could be read', async () => {
+    readPage = async () => {
+      pageId = 'second';
+      throw new Error('Frame with ID 0 was removed.');
+    };
+    const [kind, title, details] = await choose('clip-selection');
+    expect([kind, title]).toEqual(['error', 'Could not save the clip']);
+    expect(details[0]).toBe('The page was reloaded or left before the selection could be read. Select it again.');
+    expect(errorFile()).toContain('Caused by: Error: Frame with ID 0 was removed.');
+  });
+
+  it('says so for a clip that was still waiting for an earlier one when the page was reloaded', async () => {
+    let reload = () => {};
+    readPage = () => new Promise((_, reject) => (reload = () => reject(new Error('Frame with ID 0 was removed.'))));
+    click({ menuItemId: 'clip-selection' }, tab);
+    click({ menuItemId: 'clip-selection' }, tab);
+    const waiting = reload;
+    await vi.waitFor(() => expect(reload).not.toBe(waiting), 3000);
+    readPage = async () => null;
+    pageId = 'second';
+    reload();
+    await vi.waitFor(() => expect(toasts.length).toBe(2), 3000);
+    for (const [, , details] of toasts) expect(details[0]).toMatch(/^The page was reloaded or left /);
+  });
+
+  it('does not blame a reload when nothing is selected', async () => {
+    clipResult = null;
+    expect((await choose('clip-selection'))[2][0]).toBe('Nothing is selected.');
   });
 
   it('still shows the error when the error file cannot be saved, and carries on', async () => {

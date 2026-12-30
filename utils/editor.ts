@@ -12,6 +12,8 @@ export type EditorMessage = EditorRequest & {
   markdown: string;
   /** Whether to save a copy of the page too. Always false for the last clip, which gets none when edited. */
   includePage: boolean;
+  /** Whether to save the clip's images and show them in the Markdown. Has no effect for the last clip. */
+  saveImages: boolean;
 };
 
 /**
@@ -110,16 +112,24 @@ export function showEditor(fileName: string, markdown: string, request: EditorRe
   // The dialog is dark gray: Cancel is darker still, Save a blue that stands out from it.
   const cancel = button('Cancel', '#242424', '#5a5a5a', '#fff');
   const save = button('Save', '#1e6fd9', '#3d8bf0', '#fff');
-  const includePage = document.createElement('input');
-  includePage.type = 'checkbox';
-  includePage.style.cssText = 'width: 16px; height: 16px; margin: 0; cursor: pointer; accent-color: #1e6fd9; color-scheme: dark;';
-  // Editing the last clip only rewrites its text, so there is no page to include.
-  if (request.type === 'save-draft') {
-    const label = document.createElement('label');
-    label.style.cssText = 'display: flex; align-items: center; gap: 8px; margin-right: auto; cursor: pointer;';
-    label.append(includePage, 'Include MHTML File');
-    footer.append(label);
-  }
+  const options = document.createElement('div');
+  options.style.cssText = 'display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; margin-right: auto;';
+  const checkbox = (label: string, checked: boolean) => {
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = checked;
+    box.style.cssText = 'width: 16px; height: 16px; margin: 0; cursor: pointer; accent-color: #1e6fd9; color-scheme: dark;';
+    const wrapper = document.createElement('label');
+    wrapper.style.cssText = 'display: flex; align-items: center; gap: 8px; cursor: pointer;';
+    wrapper.append(box, label);
+    options.append(wrapper);
+    return box;
+  };
+  // Not remembered: they are back to these each time the editor opens.
+  const includePage = checkbox('Include MHTML File', false);
+  const saveImages = checkbox('Save Images', true);
+  // Editing the last clip only rewrites its text, so there is no page or image to save.
+  if (request.type === 'save-draft') footer.append(options);
   footer.append(cancel, save);
   panel.append(header, text, footer);
   root.append(panel);
@@ -131,6 +141,7 @@ export function showEditor(fileName: string, markdown: string, request: EditorRe
       target: 'background',
       markdown: text.value,
       includePage: includePage.checked,
+      saveImages: saveImages.checked,
     };
     const runtime = (globalThis as unknown as { chrome: { runtime: { sendMessage(m: unknown): Promise<unknown> } } })
       .chrome.runtime;

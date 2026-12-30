@@ -1,4 +1,4 @@
-import { dropUnusedImages } from '@/utils/assemble';
+import { dropUnusedImages, withoutImages } from '@/utils/assemble';
 import { bytesToBase64 } from '@/utils/base64';
 import {
   appendedText,
@@ -17,11 +17,12 @@ import { readMhtmlImages } from '@/utils/mhtml';
 import { clipHeader, displayDate, timestamp } from '@/utils/naming';
 import { getLastClip } from '@/utils/last-clip';
 import { fileExists, showDownloadUi, withSaving } from '@/utils/save';
-import { getFolder, getSeparateImages } from '@/utils/settings';
+import { getFolder } from '@/utils/settings';
 import { showToast, type ToastKind } from '@/utils/toast';
 import type { ClipDraft, ClipFailure, ClipImage, ClipResult, ImageData64, SaveReport } from '@/utils/types';
 
 type Tab = { id?: number; url?: string };
+type DraftMessage = Extract<EditorMessage, { type: 'save-draft' }>;
 
 interface SaveJob {
   /** The menu item or button, for the error file. */
@@ -73,7 +74,11 @@ export default defineBackground(() => {
     if (!tab) return;
     if (info.menuItemId === 'edit-last-clip') enqueue(() => openEditor(tab));
     else if (info.menuItemId === 'save-entire-page') enqueue(() => savePage(tab));
-    else enqueue(() => run(tab, info.menuItemId === 'append-to-last-clip' ? 'append' : 'new'));
+    else {
+      // Asked right away and not in the queue, by when the page may have been reloaded.
+      const clicked = documentId(tab.id);
+      enqueue(() => run(tab, info.menuItemId === 'append-to-last-clip' ? 'append' : 'new', clicked));
+    }
   });
   browser.action.onClicked.addListener((tab) => enqueue(() => openEditor(tab)));
   browser.runtime.onMessage.addListener((message: EditorMessage, sender) => {
@@ -81,7 +86,7 @@ export default defineBackground(() => {
     const tab = sender.tab ?? {};
     if (message.type === 'save-last-clip') enqueue(() => saveEdit(tab, message.markdown, message.downloadId));
     else if (message.type === 'save-draft') {
-      enqueue(() => saveDraft(tab, message.markdown, message.draft, message.includePage));
+      enqueue(() => saveDraft(tab, message));
     }
   });
 });
@@ -97,24 +102,25 @@ function enqueue(job: () => Promise<void>): void {
 }
 
 /** Shows the clip in the editor. Nothing is saved until Save is clicked there, see `saveDraft`. */
-async function run(tab: Tab, mode: ClipDraft['mode']): Promise<void> {
+async function run(tab: Tab, mode: ClipDraft['mode'], clicked: Promise<string | null>): Promise<void> {
   const date = await uniqueSecond();
   await save({
     ...clipJob(mode, timestamp(date)),
     tab,
     work: async () => {
-      await clipTab(tab, mode, date);
+      await clipTab(tab, mode, date, clicked);
       return null;
     },
   });
 }
 
 /** Saves a clip with the text as it was in the editor. */
-async function saveDraft(tab: Tab, markdown: string, draft: ClipDraft, includePage: boolean): Promise<void> {
+async function saveDraft(tab: Tab, message: DraftMessage): Promise<void> {
+  const { draft } = message;
   await save({
     ...clipJob(draft.mode, draft.name),
     tab: { id: tab.id, url: draft.url },
-    work: () => writeDraft(tab, markdown, draft, includePage),
+    work: () => writeDraft(tab, message),
   });
 }
 
@@ -214,7 +220,12 @@ async function openEditor(tab: Tab): Promise<void> {
 
 async function injectEditor(tabId: number, file: string, markdown: string, request: EditorRequest): Promise<void> {
   await browser.scripting
-    .executeScript({ target: { tabId }, func: showEditor, args: [file, markdown, request, await loadIcon()] })
+    .executeScript({
+      target: { tabId },
+      injectImmediately: true,
+      func: showEditor,
+      args: [file, markdown, request, await loadIcon()],
+    })
     .catch((error) => {
       throw wrapError('Chrome could not show the editor on this page', error);
     });
@@ -251,30 +262,40 @@ async function saveEdit(tab: Tab, markdown: string, downloadId: number): Promise
 }
 
 /** Reads the selection and shows the whole text of the file it would become, for an append with the earlier clips. */
-async function clipTab(tab: Tab, mode: ClipDraft['mode'], date: Date): Promise<void> {
+async function clipTab(
+  tab: Tab,
+  mode: ClipDraft['mode'],
+  date: Date,
+  clicked: Promise<string | null>,
+): Promise<void> {
   if (tab.id === undefined) throw new Error('No page to clip.');
+  const tabId = tab.id;
   const last = mode === 'append' ? await requireLastClip('There is no clip to append to yet.') : null;
   // Taken from the text itself, so that a link removed in the editor no longer counts.
   const linked = last ? linkedUrls(last.markdown) : [];
-  const { markdown, nonce, images } = await readSelection(tab.id, linked, await getSeparateImages());
+  const { markdown, nonce, images, textLinks } = await readSelection(tabId, linked).catch(async (error) => {
+    // Some pages reload themselves every few minutes, which also clears the selection.
+    const before = await clicked;
+    if (!before || (await documentId(tabId)) === before) throw error;
+    throw new Error('The page was reloaded or left before the selection could be read. Select it again.', { cause: error });
+  });
   const url = tab.url ?? '';
   const name = timestamp(date);
   const text = last ? appendedText(last, markdown, url) : clipHeader(url, date) + markdown;
-  const draft: ClipDraft = { mode, url, name, nonce, images, downloadId: last?.downloadId };
-  await injectEditor(tab.id, last?.file ?? `${name}.md`, text, { type: 'save-draft', draft });
+  const draft: ClipDraft = { mode, url, name, nonce, images, textLinks, downloadId: last?.downloadId };
+  await injectEditor(tabId, last?.file ?? `${name}.md`, text, { type: 'save-draft', draft });
 }
 
-/** Saves the text from the editor, which has closed by now, and a copy of the page if `includePage`. */
+/** Saves the text from the editor, which has closed by now, with the images and a copy of the page if they were checked. */
 async function writeDraft(
   tab: Tab,
-  markdown: string,
-  draft: ClipDraft,
-  includePage: boolean,
+  { markdown, draft, includePage, saveImages }: DraftMessage,
 ): Promise<SaveReport> {
   if (tab.id === undefined) throw new Error('No page to clip.');
   const tabId = tab.id;
   const { url, name, nonce, downloadId } = draft;
-  const clip = dropUnusedImages({ markdown, nonce, images: draft.images });
+  const edited: ClipResult = { markdown, nonce, images: draft.images, textLinks: draft.textLinks };
+  const clip = saveImages ? dropUnusedImages(edited) : withoutImages(edited);
 
   // The Markdown matters most, so it is saved even without the page copy.
   let captured: Uint8Array | null = null;
@@ -297,11 +318,27 @@ async function writeDraft(
   });
 }
 
-async function readSelection(tabId: number, linked: string[], separateImages: boolean): Promise<ClipResult> {
+/** Chrome's id for the page in the tab, which changes when it is reloaded. Null if Chrome does not say. */
+async function documentId(tabId: number | undefined): Promise<string | null> {
+  if (tabId === undefined) return null;
+  try {
+    const [page] = await browser.scripting.executeScript({ target: { tabId }, injectImmediately: true, func: () => true });
+    return page?.documentId ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Everything is injected immediately. Chrome otherwise waits for each frame to load first,
+ * so a single ad that never does would hold up the clip, and all after it, without a word.
+ */
+async function readSelection(tabId: number, linked: string[]): Promise<ClipResult> {
   // Cheap check in every frame, so the converter is injected into one frame only.
   const probes = await browser.scripting
     .executeScript({
       target: { tabId, allFrames: true },
+      injectImmediately: true,
       func: () => {
         const el = document.activeElement;
         const isField = el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement;
@@ -321,14 +358,15 @@ async function readSelection(tabId: number, linked: string[], separateImages: bo
   // Always set, since an earlier clip of the same page may have left its own list.
   await browser.scripting.executeScript({
     target: { tabId, frameIds: [frame.frameId] },
-    func: (urls: string[], images: boolean) => {
+    injectImmediately: true,
+    func: (urls: string[]) => {
       globalThis.webClipperLinkedUrls = urls;
-      globalThis.webClipperSeparateImages = images;
     },
-    args: [linked, separateImages],
+    args: [linked],
   });
   const [injection] = await browser.scripting.executeScript({
     target: { tabId, frameIds: [frame.frameId] },
+    injectImmediately: true,
     files: ['/clip.js'],
   });
   const result = injection?.result as ClipResult | ClipFailure | null | undefined;
@@ -358,7 +396,11 @@ const CAPTURE_RETRY_MS = [100, 300, 1000];
 async function capturePage(tabId: number): Promise<Uint8Array> {
   // The message about an earlier clip is not part of the page.
   await browser.scripting
-    .executeScript({ target: { tabId }, func: () => document.getElementById('web-clipper-toast')?.remove() })
+    .executeScript({
+      target: { tabId },
+      injectImmediately: true,
+      func: () => document.getElementById('web-clipper-toast')?.remove(),
+    })
     .catch(() => {});
   for (let attempt = 0; ; attempt++) {
     let blob: Blob | undefined;

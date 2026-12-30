@@ -51,7 +51,7 @@ describe('editor', () => {
     showEditor('stamp.md', 'old', edit(7), null);
     textarea().value = 'new';
     button('Save').click();
-    expect(sendMessage).toHaveBeenCalledWith({ target: 'background', type: 'save-last-clip', markdown: 'new', downloadId: 7, includePage: false });
+    expect(sendMessage).toHaveBeenCalledWith({ target: 'background', type: 'save-last-clip', markdown: 'new', downloadId: 7, includePage: false, saveImages: true });
     expect(host()).toBeNull();
   });
 
@@ -70,7 +70,19 @@ describe('editor', () => {
     }
   });
 
-  it('does not offer that when editing the last clip', () => {
+  it('offers to save the images next to that, checked every time', () => {
+    for (let i = 0; i < 2; i++) {
+      showEditor('stamp.md', 'x', { type: 'save-draft', draft }, null);
+      const labels = [...root.querySelectorAll('label')];
+      expect(labels.map((label) => label.textContent)).toEqual(['Include MHTML File', 'Save Images']);
+      expect(labels[1]!.querySelector('input')!.checked).toBe(true);
+      labels[1]!.click();
+      button('Save').click();
+      expect(sendMessage).toHaveBeenLastCalledWith(expect.objectContaining({ includePage: false, saveImages: false }));
+    }
+  });
+
+  it('does not offer either when editing the last clip', () => {
     showEditor('stamp.md', 'x', edit(7), null);
     expect(checkbox()).toBeNull();
   });
@@ -79,7 +91,7 @@ describe('editor', () => {
     showEditor('stamp.md', 'old', { type: 'save-draft', draft }, null);
     textarea().value = 'new';
     button('Save').click();
-    expect(sendMessage).toHaveBeenCalledWith({ target: 'background', type: 'save-draft', markdown: 'new', draft, includePage: false });
+    expect(sendMessage).toHaveBeenCalledWith({ target: 'background', type: 'save-draft', markdown: 'new', draft, includePage: false, saveImages: true });
   });
 
   it('saves with Ctrl+S', () => {

@@ -1,15 +1,7 @@
-import {
-  folderError,
-  getFolder,
-  getSeparateImages,
-  normalizeFolder,
-  setFolder,
-  setSeparateImages,
-} from '@/utils/settings';
+import { folderError, getFolder, normalizeFolder, setFolder } from '@/utils/settings';
 
 const form = document.querySelector<HTMLFormElement>('#form')!;
 const input = document.querySelector<HTMLInputElement>('#folder')!;
-const separateImages = document.querySelector<HTMLInputElement>('#separate-images')!;
 const preview = document.querySelector<HTMLElement>('#preview')!;
 const status = document.querySelector<HTMLElement>('#status')!;
 
@@ -21,7 +13,6 @@ function refresh(): void {
 }
 
 input.addEventListener('input', refresh);
-separateImages.addEventListener('change', refresh);
 
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -29,7 +20,6 @@ form.addEventListener('submit', async (event) => {
   if (folderError(input.value)) return;
   try {
     await setFolder(input.value);
-    await setSeparateImages(separateImages.checked);
     input.value = normalizeFolder(input.value);
     status.textContent = 'Saved.';
   } catch (error) {
@@ -38,8 +28,7 @@ form.addEventListener('submit', async (event) => {
   }
 });
 
-void Promise.all([getFolder(), getSeparateImages()]).then(([folder, images]) => {
+void getFolder().then((folder) => {
   input.value = folder;
-  separateImages.checked = images;
   refresh();
 });

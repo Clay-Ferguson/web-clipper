@@ -1,4 +1,5 @@
 import { textToBase64 } from './base64';
+import { notWritten } from './errors';
 import type { ImageData64 } from './types';
 
 /** Runs `work` with Chrome's download bubble hidden and the blob page open. */
@@ -30,17 +31,21 @@ const MAX_BASE64 = 63 * 1024 * 1024;
 /** Chrome keeps such a file waiting for the user's approval, in the download bubble that is hidden. */
 const HELD_BACK = new Set(['file', 'url', 'content', 'uncommon', 'host', 'unwanted']);
 
-/** Saves one file below Downloads and resolves once it is fully written. */
+/** Saves one file below Downloads and resolves once it is fully written. Errors name the file. */
 export async function saveFile(
   path: string,
   data: ImageData64,
   conflictAction: 'uniquify' | 'overwrite',
 ): Promise<SavedFile> {
-  if (data.base64.length > MAX_BASE64) {
-    throw new Error(`The file is too large (${Math.round((data.base64.length * 0.75) / 1024 / 1024)} MB)`);
+  try {
+    if (data.base64.length > MAX_BASE64) {
+      throw new Error(`The file is too large (${Math.round((data.base64.length * 0.75) / 1024 / 1024)} MB)`);
+    }
+    const url: string = await browser.runtime.sendMessage({ target: 'offscreen', ...data });
+    return await download(url, path, conflictAction);
+  } catch (error) {
+    throw notWritten(path, error);
   }
-  const url: string = await browser.runtime.sendMessage({ target: 'offscreen', ...data });
-  return download(url, path, conflictAction);
 }
 
 /**
@@ -51,6 +56,8 @@ export async function saveText(path: string, text: string): Promise<SavedFile> {
   await showDownloadUi(false);
   try {
     return await download(`data:text/plain;charset=utf-8;base64,${textToBase64(text)}`, path, 'uniquify');
+  } catch (error) {
+    throw notWritten(path, error);
   } finally {
     await showDownloadUi(true);
   }

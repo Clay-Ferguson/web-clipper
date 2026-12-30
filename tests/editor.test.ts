@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { showEditor } from '@/utils/editor';
+import type { ClipDraft } from '@/utils/types';
 
 const host = () => document.querySelector<HTMLElement>('#web-clipper-editor');
 const edit = (downloadId: number) => ({ type: 'save-last-clip', downloadId }) as const;
@@ -50,16 +51,35 @@ describe('editor', () => {
     showEditor('stamp.md', 'old', edit(7), null);
     textarea().value = 'new';
     button('Save').click();
-    expect(sendMessage).toHaveBeenCalledWith({ target: 'background', type: 'save-last-clip', markdown: 'new', downloadId: 7 });
+    expect(sendMessage).toHaveBeenCalledWith({ target: 'background', type: 'save-last-clip', markdown: 'new', downloadId: 7, includePage: false });
     expect(host()).toBeNull();
   });
 
+  const draft: ClipDraft = { mode: 'new', url: 'https://e.com/', name: 'stamp', nonce: 'n', images: [] };
+  const checkbox = () => root.querySelector<HTMLInputElement>('input[type=checkbox]');
+
+  it('offers to include the page for an unsaved clip, unchecked every time', () => {
+    for (let i = 0; i < 2; i++) {
+      showEditor('stamp.md', 'x', { type: 'save-draft', draft }, null);
+      expect(checkbox()!.checked).toBe(false);
+      expect(checkbox()!.closest('label')!.textContent).toBe('Include MHTML File');
+      checkbox()!.closest('label')!.click();
+      expect(checkbox()!.checked).toBe(true);
+      button('Save').click();
+      expect(sendMessage).toHaveBeenLastCalledWith(expect.objectContaining({ includePage: true }));
+    }
+  });
+
+  it('does not offer that when editing the last clip', () => {
+    showEditor('stamp.md', 'x', edit(7), null);
+    expect(checkbox()).toBeNull();
+  });
+
   it('hands an unsaved clip back along with the edited text', () => {
-    const draft = { mode: 'new', url: 'https://e.com/', name: 'stamp', nonce: 'n', images: [], downloadId: null } as const;
-    showEditor('stamp.md', 'old', { type: 'save-draft', draft: { ...draft, images: [] } }, null);
+    showEditor('stamp.md', 'old', { type: 'save-draft', draft }, null);
     textarea().value = 'new';
     button('Save').click();
-    expect(sendMessage).toHaveBeenCalledWith({ target: 'background', type: 'save-draft', markdown: 'new', draft });
+    expect(sendMessage).toHaveBeenCalledWith({ target: 'background', type: 'save-draft', markdown: 'new', draft, includePage: false });
   });
 
   it('saves with Ctrl+S', () => {

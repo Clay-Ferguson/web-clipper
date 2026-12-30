@@ -8,6 +8,11 @@ export function wrapError(what: string, error: unknown): Error {
   return new Error(`${what}: ${errorMessage(error)}`, { cause: error });
 }
 
+/** Names the file, since a clip can be several and Chrome's own errors do not say which. `path` is relative to Downloads. */
+export function notWritten(path: string, error: unknown): Error {
+  return wrapError(`Could not write Downloads/${path}`, error);
+}
+
 /** Everything there is to know about an error: message, stack trace, other properties, and what caused it. */
 export function describeError(error: unknown, depth = 0): string {
   if (typeof error !== 'object' || error === null) return String(error);

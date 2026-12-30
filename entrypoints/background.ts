@@ -9,7 +9,7 @@ import {
   writeNewClip,
 } from '@/utils/clip-writer';
 import { saveErrorFile } from '@/utils/error-report';
-import { errorMessage, wrapError } from '@/utils/errors';
+import { errorMessage, notWritten, wrapError } from '@/utils/errors';
 import { showEditor, type EditorMessage, type EditorRequest, type IconPixels } from '@/utils/editor';
 import { resolveImage, type ResolvedImage } from '@/utils/images';
 import { linkedUrls } from '@/utils/links';
@@ -80,7 +80,9 @@ export default defineBackground(() => {
     if (sender.id !== browser.runtime.id || message?.target !== 'background') return;
     const tab = sender.tab ?? {};
     if (message.type === 'save-last-clip') enqueue(() => saveEdit(tab, message.markdown, message.downloadId));
-    else if (message.type === 'save-draft') enqueue(() => saveDraft(tab, message.markdown, message.draft));
+    else if (message.type === 'save-draft') {
+      enqueue(() => saveDraft(tab, message.markdown, message.draft, message.includePage));
+    }
   });
 });
 
@@ -108,11 +110,11 @@ async function run(tab: Tab, mode: ClipDraft['mode']): Promise<void> {
 }
 
 /** Saves a clip with the text as it was in the editor. */
-async function saveDraft(tab: Tab, markdown: string, draft: ClipDraft): Promise<void> {
+async function saveDraft(tab: Tab, markdown: string, draft: ClipDraft, includePage: boolean): Promise<void> {
   await save({
     ...clipJob(draft.mode, draft.name),
     tab: { id: tab.id, url: draft.url },
-    work: () => writeDraft(tab, markdown, draft),
+    work: () => writeDraft(tab, markdown, draft, includePage),
   });
 }
 
@@ -137,8 +139,10 @@ async function savePage(tab: Tab): Promise<void> {
     path: () => newPath(timestamp(date)),
     work: async () => {
       if (tab.id === undefined) throw new Error('No page to save.');
-      const page = await capturePage(tab.id);
       const folder = await getFolder();
+      const page = await capturePage(tab.id).catch((error) => {
+        throw notWritten(`${folder}/${timestamp(date)}.mhtml`, error);
+      });
       return withSaving(() => saveEntirePage(mhtmlFile(page), folder, timestamp(date)));
     },
   });
@@ -256,12 +260,17 @@ async function clipTab(tab: Tab, mode: ClipDraft['mode'], date: Date): Promise<v
   const url = tab.url ?? '';
   const name = timestamp(date);
   const text = last ? appendedText(last, markdown, url) : clipHeader(url, date) + markdown;
-  const draft: ClipDraft = { mode, url, name, nonce, images, downloadId: last?.downloadId ?? null };
+  const draft: ClipDraft = { mode, url, name, nonce, images, downloadId: last?.downloadId };
   await injectEditor(tab.id, last?.file ?? `${name}.md`, text, { type: 'save-draft', draft });
 }
 
-/** Captures the page and saves it with the text from the editor, which has closed by now. */
-async function writeDraft(tab: Tab, markdown: string, draft: ClipDraft): Promise<SaveReport> {
+/** Saves the text from the editor, which has closed by now, and a copy of the page if `includePage`. */
+async function writeDraft(
+  tab: Tab,
+  markdown: string,
+  draft: ClipDraft,
+  includePage: boolean,
+): Promise<SaveReport> {
   if (tab.id === undefined) throw new Error('No page to clip.');
   const tabId = tab.id;
   const { url, name, nonce, downloadId } = draft;
@@ -269,24 +278,23 @@ async function writeDraft(tab: Tab, markdown: string, draft: ClipDraft): Promise
 
   // The Markdown matters most, so it is saved even without the page copy.
   let captured: Uint8Array | null = null;
-  let captureError: Error | undefined;
-  try {
-    captured = await capturePage(tabId);
-  } catch (error) {
-    console.warn('[Web Clipper] page not captured', error);
-    captureError = wrapError('Page copy not saved', error);
+  let page: ImageData64 | Error | null = null;
+  // Images are taken from the capture too, so they need one even if the page itself is not saved.
+  if (includePage || clip.images.length) {
+    try {
+      captured = await capturePage(tabId);
+      if (includePage) page = mhtmlFile(captured);
+    } catch (error) {
+      console.warn('[Web Clipper] page not captured', error);
+      // Without a page copy to save, nothing is lost: the images are downloaded instead.
+      if (includePage) page = error instanceof Error ? error : new Error(errorMessage(error));
+    }
   }
   const resolved = await resolveImages(clip.images, captured, url);
-  const page = captured && mhtmlFile(captured);
-  const report = await withSaving(async () => {
-    if (downloadId !== null) return appendToLastClip(clip, resolved, downloadId, url, page);
+  return withSaving(async () => {
+    if (downloadId !== undefined) return appendToLastClip(clip, resolved, downloadId, url, page);
     return writeNewClip(clip, resolved, await getFolder(), name, url, page);
   });
-  if (captureError) {
-    report.warnings.push(captureError.message);
-    report.errors.push(captureError);
-  }
-  return report;
 }
 
 async function readSelection(tabId: number, linked: string[], separateImages: boolean): Promise<ClipResult> {
@@ -343,20 +351,37 @@ async function resolveImages(
   return resolved;
 }
 
+/** How long to wait before each new attempt at a capture that got lost. */
+const CAPTURE_RETRY_MS = [100, 300, 1000];
+
 /** The whole page as an MHTML file, exactly as Chrome writes it. */
 async function capturePage(tabId: number): Promise<Uint8Array> {
   // The message about an earlier clip is not part of the page.
   await browser.scripting
     .executeScript({ target: { tabId }, func: () => document.getElementById('web-clipper-toast')?.remove() })
     .catch(() => {});
-  let blob: Blob | undefined;
-  try {
-    blob = await browser.pageCapture.saveAsMHTML({ tabId });
-  } catch (error) {
-    throw wrapError('Chrome could not capture this page', error);
+  for (let attempt = 0; ; attempt++) {
+    let blob: Blob | undefined;
+    try {
+      blob = await browser.pageCapture.saveAsMHTML({ tabId });
+    } catch (error) {
+      throw wrapError('Chrome could not capture this page', error);
+    }
+    if (!blob?.size) throw new Error(`Chrome could not capture this page: it returned ${blob ? 'an empty file' : 'nothing'}.`);
+    try {
+      return new Uint8Array(await blob.arrayBuffer());
+    } catch (error) {
+      // Chrome hands over the capture as a temporary file of its own, which is sometimes gone before
+      // it can be read: about one time in three for the first capture after the worker started.
+      // That file does not come back, but a new capture works.
+      const wait = CAPTURE_RETRY_MS[attempt];
+      if (wait === undefined) {
+        throw wrapError(`Chrome captured this page ${attempt + 1} times, but its temporary file could not be read`, error);
+      }
+      console.warn('[Web Clipper] capture not readable, trying again', error);
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
   }
-  if (!blob?.size) throw new Error(`Chrome could not capture this page: it returned ${blob ? 'an empty file' : 'nothing'}.`);
-  return new Uint8Array(await blob.arrayBuffer());
 }
 
 function mhtmlFile(page: Uint8Array): ImageData64 {

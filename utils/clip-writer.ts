@@ -1,6 +1,6 @@
 import { linkImages } from './assemble';
 import { textToBase64 } from './base64';
-import { errorMessage, wrapError } from './errors';
+import { errorMessage, notWritten, wrapError } from './errors';
 import { extensionFor, hashImage, type ResolvedImage } from './images';
 import { getLastClip, setLastClip, type LastClip } from './last-clip';
 import { fileExists, removeFile, saveFile, type SavedFile } from './save';
@@ -41,7 +41,8 @@ export function appendedText(last: LastClip, markdown: string, url: string): str
 /**
  * Saves a clip as a new file, in its own folder if it has images or a page copy.
  * The clip's Markdown is the whole text of the file, with its header.
- * `page` is the whole page at `url` as MHTML, saved unchanged next to the Markdown file.
+ * `page` is the whole page at `url` as MHTML, saved unchanged next to the Markdown file,
+ * or the reason why there is none although there should be.
  */
 export async function writeNewClip(
   clip: ClipResult,
@@ -49,7 +50,7 @@ export async function writeNewClip(
   folder: string,
   name: string,
   url = '',
-  page: ImageData64 | null = null,
+  page: ImageData64 | Error | null = null,
 ): Promise<SaveReport> {
   const ownDir = `${folder}/${name}`;
   const images = await saveImages(clip, resolved, ownDir, 1, {});
@@ -89,7 +90,7 @@ export async function appendToLastClip(
   resolved: ResolvedImage[],
   openedWith: number,
   url = '',
-  page: ImageData64 | null = null,
+  page: ImageData64 | Error | null = null,
 ): Promise<SaveReport> {
   const last = await requireLastClip('There is no clip to append to yet.', openedWith);
 
@@ -169,7 +170,7 @@ interface SavedPage {
  * The Markdown matters most, so a page copy that cannot be saved is only a warning.
  */
 async function savePage(
-  page: ImageData64 | null,
+  page: ImageData64 | Error | null,
   url: string,
   dir: string,
   name: string,
@@ -180,6 +181,7 @@ async function savePage(
   const number = Object.keys(known).length + 1;
   const file = existing ?? `${name}${number > 1 ? `-${String(number).padStart(2, '0')}` : ''}.mhtml`;
   try {
+    if (page instanceof Error) throw notWritten(`${dir}/${file}`, page);
     const saved = await saveFile(`${dir}/${file}`, page, existing ? 'overwrite' : 'uniquify');
     return { saved: true, known: { ...known, [url]: saved.name }, warnings: [], errors: [] };
   } catch (error) {

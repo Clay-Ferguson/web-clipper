@@ -26,8 +26,11 @@ export interface ClipDraft {
   name: string;
   nonce: string;
   images: ClipImage[];
-  /** For an append: the download id of the last clip, to detect a change in the meantime. */
-  downloadId: number | null;
+  /**
+   * Only for an append: the download id of the last clip, to detect a change in the meantime.
+   * Absent rather than null for a new clip, since Chrome drops nulls from what it hands to a page.
+   */
+  downloadId?: number;
 }
 
 /** Handed back instead when the script fails, since Chrome does not pass on what a script throws. */

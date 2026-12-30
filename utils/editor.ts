@@ -7,7 +7,12 @@ export type EditorRequest =
   | { type: 'save-draft'; draft: ClipDraft };
 
 /** What the editor sends to the background worker when Save is clicked. */
-export type EditorMessage = EditorRequest & { target: 'background'; markdown: string };
+export type EditorMessage = EditorRequest & {
+  target: 'background';
+  markdown: string;
+  /** Whether to save a copy of the page too. Always false for the last clip, which gets none when edited. */
+  includePage: boolean;
+};
 
 /**
  * The extension's icon as raw RGBA pixels. An <img> in the page could be
@@ -92,7 +97,7 @@ export function showEditor(fileName: string, markdown: string, request: EditorRe
     font: 16px/1.45 ui-monospace, "Cascadia Mono", Menlo, Consolas, "Courier New", monospace;`;
 
   const footer = document.createElement('div');
-  footer.style.cssText = 'display: flex; justify-content: flex-end; gap: 8px;';
+  footer.style.cssText = 'display: flex; align-items: center; justify-content: flex-end; gap: 8px;';
   const button = (label: string, background: string, border: string, color: string) => {
     const b = document.createElement('button');
     b.type = 'button';
@@ -105,13 +110,28 @@ export function showEditor(fileName: string, markdown: string, request: EditorRe
   // The dialog is dark gray: Cancel is darker still, Save a blue that stands out from it.
   const cancel = button('Cancel', '#242424', '#5a5a5a', '#fff');
   const save = button('Save', '#1e6fd9', '#3d8bf0', '#fff');
+  const includePage = document.createElement('input');
+  includePage.type = 'checkbox';
+  includePage.style.cssText = 'width: 16px; height: 16px; margin: 0; cursor: pointer; accent-color: #1e6fd9; color-scheme: dark;';
+  // Editing the last clip only rewrites its text, so there is no page to include.
+  if (request.type === 'save-draft') {
+    const label = document.createElement('label');
+    label.style.cssText = 'display: flex; align-items: center; gap: 8px; margin-right: auto; cursor: pointer;';
+    label.append(includePage, 'Include MHTML File');
+    footer.append(label);
+  }
   footer.append(cancel, save);
   panel.append(header, text, footer);
   root.append(panel);
 
   const close = () => host.remove();
   const submit = () => {
-    const message: EditorMessage = { ...request, target: 'background', markdown: text.value };
+    const message: EditorMessage = {
+      ...request,
+      target: 'background',
+      markdown: text.value,
+      includePage: includePage.checked,
+    };
     const runtime = (globalThis as unknown as { chrome: { runtime: { sendMessage(m: unknown): Promise<unknown> } } })
       .chrome.runtime;
     // The background worker reports the result with a toast.

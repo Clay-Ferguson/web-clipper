@@ -1,6 +1,6 @@
 # Web Clipper
 
-A Chrome Web Browser extension that saves the selected part of a web page as Markdown, with a copy of the whole page. The Markdown is for searching, and the copy shows the page as it was, with its images and layout. The images can also be saved separately (see [Options](#options)). Select what you want to save, then right-click the selection and click the "Web Clipper -> Markdown: New Clip" menu item. The Markdown opens in an editor, where you can check it and add notes. Click **Save** to save it into your Downloads Folder.
+A Chrome Web Browser extension that saves the selected part of a web page as Markdown, with a copy of the whole page. The Markdown is for searching, and the copy shows the page as it was, with its images and layout. The images can also be saved separately (see [Options](#options)). Select what you want to save, then right-click the selection and click the "Web Clipper -> Markdown: New Clip" menu item. The Markdown opens in an editor, where you can check it and add notes. Check **Include MHTML File** if you want the copy of the whole page too, then click **Save** to save into your Downloads Folder.
 
 ## Build and install
 
@@ -15,7 +15,9 @@ Other scripts: `npm run dev` (auto-reload), `npm test`, `npm run typecheck`, `np
 
 ## Use
 
-Select something, then right-click it and choose **Markdown: New Clip**. The Markdown opens in an editor over the page, so you can see what is about to be saved, change it, and add notes of your own. Click **Save** (or press `Ctrl+S`) to save the clip, or **Cancel** (or press `Esc`) to drop it. Nothing is written until you click **Save**, and the copy of the page is made at that point too.
+Select something, then right-click it and choose **Markdown: New Clip**. The Markdown opens in an editor over the page, so you can see what is about to be saved, change it, and add notes of your own. Click **Save** (or press `Ctrl+S`) to save the clip, or **Cancel** (or press `Esc`) to drop it. Nothing is written until you click **Save**.
+
+To save a copy of the whole page as well, check **Include MHTML File** below the text before you click **Save**. It is unchecked each time the editor opens. The copy is made when you click **Save**. See [Page copies](#page-copies).
 
 The context menu is the only way to clip: the toolbar icon opens the last clip in the editor instead (see [Editing the last clip](#editing-the-last-clip)). A message in the top right corner of the page confirms that the file was written and where it is. Click it to dismiss it.
 
@@ -37,7 +39,7 @@ It is separate from your clips: **Markdown: Append to Last Clip** and **Markdown
 
 To collect several selections in one file, clip the first one as usual, then right-click each of the others and choose **Markdown: Append to Last Clip**. The editor opens here too, with the whole file: the selection is added to the end of the most recent clip, below a `---` line. The file stays as it was until you click **Save**. If the selection comes from a page whose address is not in the file yet, that address goes on its own line at the top of the appended part. Chrome groups the extension's menu items under a **Web Clipper** submenu.
 
-The copy of the page is updated too, or a new one is added if the address is different (see [Page copies](#page-copies)).
+If you check **Include MHTML File**, the copy of the page is updated too, or a new one is added if there is none for that address yet (see [Page copies](#page-copies)).
 
 If the clip does not have its own folder yet and an appended selection needs one, the Markdown file is moved into it first.
 
@@ -56,19 +58,17 @@ Chrome does not allow the editor on `chrome://` pages, the New Tab page, the Chr
 Right-click the toolbar icon and choose **Options**. Click **Save** after making changes; they apply from the next clip on.
 
 - **Save clips to this folder inside Downloads**: Chrome only lets extensions save inside the Downloads folder, so this is a path relative to that. The default is `web-clips`.
-- **Download separate Images for Markdown**: whether the images in the selection are also saved in an `img` folder and shown in the Markdown. This is off by default, so images are only in the page copy. See [Images](#images).
+- **Download separate Images for Markdown**: whether the images in the selection are also saved in an `img` folder and shown in the Markdown. This is off by default, so images are only in the page copy, if you include one. See [Images](#images).
 
 ## Where files go
 
-Each clip gets its own folder, such as `web-clips/2026-11-29--15-04-05/`, with:
+A clip is a single file, such as `web-clips/2026-11-29--15-04-05.md`, unless it comes with a page copy or images. Then it gets its own folder, such as `web-clips/2026-11-29--15-04-05/`, with:
 
 - `2026-11-29--15-04-05.md`: the selection as Markdown.
-- `2026-11-29--15-04-05.mhtml`: a copy of the whole page.
+- `2026-11-29--15-04-05.mhtml`: a copy of the whole page. Only if you checked **Include MHTML File**.
 - `img`: the images in the selection, as `image-01.jpg`, `image-02.png`, ... Only if **Download separate Images for Markdown** is on.
 
 **HMTML: Save Entire Page** saves only `web-clips/2026-11-29--15-04-05.mhtml`, without a folder.
-
-If neither a page copy nor an image could be saved for a clip, there is only `web-clips/2026-11-29--15-04-05.md`, without a folder.
 
 If something went wrong, there is also a `2026-11-29--15-04-05-error.txt` (see [Error files](#error-files)).
 
@@ -81,18 +81,19 @@ https://somesite.com/whatever/page
 
 ## Page copies
 
-Markdown cannot show borders, columns and other layout, so it is not always clear what belongs together, such as which phone number goes with which name. For those cases, every clip comes with a copy of the page as it was at that moment. Open the `.mhtml` file in Chrome to see it.
+Markdown cannot show borders, columns and other layout, so it is not always clear what belongs together, such as which phone number goes with which name. For those cases, check **Include MHTML File** in the editor to save a copy of the page as it is at that moment along with the clip. Open the `.mhtml` file in Chrome to see it.
 
 - It is the whole page, not just the selection, including anything private that was on it.
 - It is saved exactly as Chrome writes it, so it has its own copies of the images. It works offline, but not everything on the page can be clicked, since scripts do not run in it.
 - Parts of the page that had not been loaded yet are missing.
-- There is one copy for each address. Appending from an address that already has a copy in the clip overwrites it, so you always have the newest. Appending from another address adds a file: `...-02.mhtml` for the second address, `...-03.mhtml` for the third, and so on.
+- There is one copy for each address. Appending with **Include MHTML File** checked overwrites the copy from the same address, if the clip has one. From another address, it adds a file: `...-02.mhtml` for the second address, `...-03.mhtml` for the third, and so on.
 - Addresses have to match exactly: `page1` and `page1#comments` are different.
 - If the copy for a clip cannot be saved, the Markdown still is, and the message says why. This happens with pages over about 47 MB.
+- Chrome hands the copy over as a temporary file of its own, and sometimes deletes that before it can be read. The page is then captured again, up to 3 more times.
 
 ## Error files
 
-The message on the page shows Chrome's own error message. When a clip, a page, or an edit could not be saved, or was saved with an error, the full details are also written to a text file. It has the same name as the clip's other files, but ends in `-error.txt` instead of `.md` or `.mhtml`. It contains:
+The message on the page names the file that could not be written and shows Chrome's own error message. When a clip, a page, or an edit could not be saved, or was saved with an error, the full details are also written to a text file. It has the same name as the clip's other files, but ends in `-error.txt` instead of `.md` or `.mhtml`. It contains:
 
 - What you clicked, when, and how long it took to fail.
 - The address of the page when you clicked and when the error was reported, and whether the page was still loading by then.
@@ -135,7 +136,7 @@ Links are always written with `https://`, even if the page has `http://`, so tha
 
 ## Images
 
-By default, the Markdown has no images at all: they are only in the [page copy](#page-copies). Links with nothing but an image in them are left out of the Markdown too.
+By default, the Markdown has no images at all: they are only in the [page copy](#page-copies), if you include one. Links with nothing but an image in them are left out of the Markdown too.
 
 To have images in the Markdown as well, turn on **Download separate Images for Markdown** in the [options](#options). The rest of this section is about what happens then. The setting applies to each clip and each appended selection as it is made, so changing it does not affect what is already in a file.
 

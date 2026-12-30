@@ -16,6 +16,9 @@ let failDownloads: string | undefined;
 
 const tab = { id: 7, url: 'https://e.com/page' };
 const event = () => ({ addListener: () => {}, removeListener: () => {} });
+/** Chrome drops nulls inside the objects it hands to a page. */
+const intoPage = (args: unknown[]) =>
+  args.map((arg) => (arg ? JSON.parse(JSON.stringify(arg), (_, value) => value ?? undefined) : arg));
 const decode = (base64: string) => new TextDecoder().decode(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)));
 
 beforeEach(async () => {
@@ -44,7 +47,7 @@ beforeEach(async () => {
     scripting: {
       executeScript: async ({ func, files: scripts, args }: Call) => {
         if (func?.name === 'showToast') toasts.push(args as (typeof toasts)[number]);
-        if (func?.name === 'showEditor') editors.push(args as unknown as (typeof editors)[number]);
+        if (func?.name === 'showEditor') editors.push(intoPage(args!) as unknown as (typeof editors)[number]);
         if (scripts) return [{ result: clipResult }];
         return [{ frameId: 0, result: { focused: true } }];
       },
@@ -78,9 +81,9 @@ async function open(menuItemId: string) {
   return editors.at(-1)!;
 }
 /** Clicks Save in the editor, and waits for the message. */
-const saveEditor = ([, markdown, request]: (typeof editors)[number]) =>
-  result(() => send({ ...request, target: 'background', markdown }, { id: browser.runtime.id, tab }));
-const clip = async (menuItemId: string) => saveEditor(await open(menuItemId));
+const saveEditor = ([, markdown, request]: (typeof editors)[number], includePage = false) =>
+  result(() => send({ ...request, target: 'background', markdown, includePage }, { id: browser.runtime.id, tab }));
+const clip = async (menuItemId: string, includePage = false) => saveEditor(await open(menuItemId), includePage);
 const choose = (menuItemId: string) => result(() => click({ menuItemId }, tab));
 
 async function result(action: () => void) {
@@ -107,6 +110,16 @@ describe('editor before saving', () => {
     expect(kind).toBe('success');
     expect(title).toContain(`/${file}`);
     expect(markdownFile()).toBe(`${markdown}my note\n`);
+  });
+
+  it('saves each new clip to a file of its own', async () => {
+    await clip('clip-selection');
+    const [first] = [...files];
+    clipResult = { markdown: 'second\n', nonce: 'n', images: [] };
+    expect((await clip('clip-selection'))[1]).toMatch(/^Saved to /);
+    expect(paths()).toEqual(['web-clips/STAMP.md', 'web-clips/STAMP.md']);
+    expect([...files][0]).toEqual(first);
+    expect([...files][1]![1]).toContain('second');
   });
 
   it('shows the whole file for an append, and leaves it alone until Save', async () => {
@@ -136,6 +149,33 @@ describe('editor before saving', () => {
     expect(markdownFile()).toBe(saved);
   });
 
+  it('does not even capture the page when it is not included', async () => {
+    capture = vi.fn(async () => new Blob(['page']));
+    expect((await clip('clip-selection'))[0]).toBe('success');
+    expect(paths()).toEqual(['web-clips/STAMP.md']);
+    expect(capture).not.toHaveBeenCalled();
+  });
+
+  it('adds the page on an append that includes it, and keeps it on one that does not', async () => {
+    await clip('clip-selection');
+    await clip('append-to-last-clip', true);
+    const copy = () => [...files].filter(([path]) => path.endsWith('.mhtml')).map(([, content]) => content);
+    expect(copy()).toEqual(['page']);
+    capture = async () => new Blob(['newer page']);
+    await clip('append-to-last-clip');
+    expect(copy()).toEqual(['page']);
+  });
+
+  it('uses the capture for images without saving it, and does not mind if that fails', async () => {
+    capture = vi.fn(() => Promise.reject(new Error('Failed to generate MHTML')));
+    const url = `data:image/png;base64,${btoa('a')}`;
+    clipResult = { markdown: `![p](${imageToken('n', 0)})\n`, nonce: 'n', images: [{ memoryUrls: [], url }] };
+    const [kind, , details] = await clip('clip-selection');
+    expect(capture).toHaveBeenCalledOnce();
+    expect([kind, details]).toEqual(['success', []]);
+    expect(paths()).toEqual(['web-clips/STAMP/STAMP.md', 'web-clips/STAMP/img/image-01.png']);
+  });
+
   it('does not save an image that was deleted in the editor', async () => {
     const image = (content: string) => ({ memoryUrls: [], url: `data:image/png;base64,${btoa(content)}` });
     const link = (i: number) => `![p](${imageToken('n', i)})`;
@@ -149,7 +189,7 @@ describe('editor before saving', () => {
 
 describe('error reporting', () => {
   it('writes no error file when all goes well', async () => {
-    expect((await clip('clip-selection'))[0]).toBe('success');
+    expect((await clip('clip-selection', true))[0]).toBe('success');
     expect(paths()).toEqual(['web-clips/STAMP/STAMP.md', 'web-clips/STAMP/STAMP.mhtml']);
   });
 
@@ -157,7 +197,9 @@ describe('error reporting', () => {
     capture = () => Promise.reject(new Error('Failed to generate MHTML'));
     const [kind, title, details] = await choose('save-entire-page');
     expect([kind, title]).toEqual(['error', 'Could not save the page']);
-    expect(details[0]).toBe('Chrome could not capture this page: Failed to generate MHTML');
+    expect(details[0]).toMatch(
+      /^Could not write Downloads\/web-clips\/[\d-]+\.mhtml: Chrome could not capture this page: Failed to generate MHTML$/,
+    );
     expect(details[1]).toMatch(/^Details: Downloads\/web-clips\/[\d-]+-error\.txt$/);
     expect(paths()).toEqual(['web-clips/STAMP-error.txt']);
     const text = errorFile();
@@ -170,35 +212,70 @@ describe('error reporting', () => {
 
   it('says so when Chrome captures nothing', async () => {
     capture = async () => undefined;
-    expect((await choose('save-entire-page'))[2][0]).toBe('Chrome could not capture this page: it returned nothing.');
+    expect((await choose('save-entire-page'))[2][0]).toMatch(/: Chrome could not capture this page: it returned nothing\.$/);
+  });
+
+  /** A capture whose temporary file is gone by the time it is read. */
+  const lost = () => {
+    const blob = new Blob(['page']);
+    blob.arrayBuffer = () => Promise.reject(new DOMException('A requested file could not be found', 'NotFoundError'));
+    return blob;
+  };
+
+  it('captures the page again when Chrome lost the capture', async () => {
+    let count = 0;
+    capture = async () => (++count < 3 ? lost() : new Blob(['page']));
+    expect((await clip('clip-selection', true)).slice(0, 1)).toEqual(['success']);
+    expect(count).toBe(3);
+    expect(paths()).toEqual(['web-clips/STAMP/STAMP.md', 'web-clips/STAMP/STAMP.mhtml']);
+  });
+
+  it('gives up when Chrome keeps losing it, and says whose file is missing', async () => {
+    capture = vi.fn(async () => lost());
+    const [kind, , details] = await clip('clip-selection', true);
+    expect(kind).toBe('warning');
+    expect(details[0]).toContain('.mhtml: Chrome captured this page 4 times, but its temporary file could not be read: ');
+    expect(capture).toHaveBeenCalledTimes(4);
+    expect(paths()).toEqual(['web-clips/STAMP-error.txt', 'web-clips/STAMP.md']);
+  });
+
+  it('names the Markdown file when that is what could not be written', async () => {
+    failDownloads = '.md';
+    const [kind, , details] = await clip('clip-selection');
+    expect(kind).toBe('error');
+    expect(details[0]).toMatch(/^Could not write Downloads\/web-clips\/[\d-]+\.md: Download canceled$/);
   });
 
   it('still saves the Markdown without the page copy, and the error file with the same name', async () => {
     capture = () => Promise.reject(new Error('Failed to generate MHTML'));
-    const [kind, , details] = await clip('clip-selection');
+    const [kind, , details] = await clip('clip-selection', true);
     expect(kind).toBe('warning');
-    expect(details[0]).toBe('Page copy not saved: Chrome could not capture this page: Failed to generate MHTML');
+    expect(details[0]).toMatch(
+      /^Page copy not saved: Could not write Downloads\/web-clips\/([\d-]+)\/\1\.mhtml: Chrome could not capture this page: Failed to generate MHTML$/,
+    );
     expect(paths()).toEqual(['web-clips/STAMP-error.txt', 'web-clips/STAMP.md']);
     expect(new Set([...files.keys()].map((path) => path.replace(/(-error\.txt|\.md)$/, ''))).size).toBe(1);
   });
 
   it('puts the error file next to the last clip when appending fails', async () => {
     await clip('clip-selection');
+    expect(paths()).toEqual(['web-clips/STAMP.md']);
     clipResult = { message: 'bad table', details: 'TypeError: bad table\n    at x' };
     const [kind, title, details] = await choose('append-to-last-clip');
     expect([kind, title]).toEqual(['error', 'Could not append']);
     expect(details[0]).toBe('The selection could not be converted: bad table');
-    expect(paths()).toContain('web-clips/STAMP/STAMP-error.txt');
+    expect(paths()).toContain('web-clips/STAMP-error.txt');
     expect(errorFile()).toContain('Caused by: TypeError: bad table\n    at x');
   });
 
   it('still shows the error when the error file cannot be saved, and carries on', async () => {
     capture = () => Promise.reject(new Error('Failed to generate MHTML'));
     failDownloads = '.txt';
-    expect((await choose('save-entire-page'))[2]).toEqual([
-      'Chrome could not capture this page: Failed to generate MHTML',
-      'The error file could not be saved: Download canceled',
-    ]);
+    const [, , details] = await choose('save-entire-page');
+    expect(details[0]).toMatch(/Chrome could not capture this page: Failed to generate MHTML$/);
+    expect(details[1]).toMatch(
+      /^The error file could not be saved: Could not write Downloads\/web-clips\/[\d-]+-error\.txt: Download canceled$/,
+    );
     capture = async () => new Blob(['page']);
     expect((await choose('save-entire-page'))[0]).toBe('success');
   });

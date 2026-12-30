@@ -55,7 +55,9 @@ describe('saveFile', () => {
 
   it('refuses a file that is too large to hand over, before starting', async () => {
     const large = { mime: page.mime, base64: 'A'.repeat(64 * 1024 * 1024) };
-    await expect(saveFile('a/stamp.mhtml', large, 'uniquify')).rejects.toThrow('too large (48 MB)');
+    await expect(saveFile('a/stamp.mhtml', large, 'uniquify')).rejects.toThrow(
+      'Could not write Downloads/a/stamp.mhtml: The file is too large (48 MB)',
+    );
     expect(sendMessage).not.toHaveBeenCalled();
   });
 });

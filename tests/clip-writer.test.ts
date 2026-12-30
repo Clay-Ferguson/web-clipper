@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { appendToLastClip, rewriteLastClip, saveEntirePage, writeNewClip } from '@/utils/clip-writer';
+import { appendedText, appendToLastClip as writeAppended, requireLastClip, rewriteLastClip, saveEntirePage, writeNewClip } from '@/utils/clip-writer';
 import type { ResolvedImage } from '@/utils/images';
 import { getLastClip, setLastClip } from '@/utils/last-clip';
-import { imageToken, type ClipResult } from '@/utils/types';
+import { imageToken, type ClipResult, type ImageData64 } from '@/utils/types';
 
 /** A stand-in for Chrome's downloads: path -> base64. */
 const disk = new Map<string, string>();
@@ -38,7 +38,13 @@ const png = (...contents: string[]): ResolvedImage[] =>
   contents.map((content) => ({ source: 'memory', data: { mime: 'image/png', base64: btoa(content) } }));
 
 const create = (clip = text('first'), images: ResolvedImage[] = []) =>
-  writeNewClip(clip, images, 'web-clips', 'stamp', 'https://e.com/  \nDATE\n\n');
+  writeNewClip({ ...clip, markdown: `https://e.com/  \nDATE\n\n${clip.markdown}` }, images, 'web-clips', 'stamp');
+
+/** Both steps of an append, with nothing changed in the editor in between. */
+async function appendToLastClip(clip: ClipResult, images: ResolvedImage[], url = '', page: ImageData64 | null = null) {
+  const last = await requireLastClip('There is no clip to append to yet.');
+  return writeAppended({ ...clip, markdown: appendedText(last, clip.markdown, url) }, images, last.downloadId, url, page);
+}
 
 beforeEach(async () => {
   disk.clear();
@@ -110,7 +116,7 @@ describe('append', () => {
 
   it('follows the newest clip', async () => {
     await create();
-    await writeNewClip(text('newer'), [], 'web-clips', 'stamp2', '');
+    await writeNewClip(text('newer'), [], 'web-clips', 'stamp2');
     await appendToLastClip(text('more'), []);
     expect(read('web-clips/stamp2.md')).toBe('newer\n\n---\nmore\n');
     expect(read('web-clips/stamp.md')).not.toContain('more');
@@ -121,6 +127,21 @@ describe('append', () => {
     disk.clear();
     await expect(appendToLastClip(text('x'), [])).rejects.toThrow('moved or deleted');
     expect(files()).toEqual([]);
+  });
+
+  it('saves the text as it was edited', async () => {
+    await create();
+    const { downloadId } = (await getLastClip())!;
+    await writeAppended(text('all edited'), [], downloadId);
+    expect(read('web-clips/stamp.md')).toBe('all edited\n');
+  });
+
+  it('refuses when the clip was written again while the editor was open', async () => {
+    await create();
+    const { downloadId } = (await getLastClip())!;
+    await appendToLastClip(text('other'), []);
+    await expect(writeAppended(text('late'), [], downloadId)).rejects.toThrow('changed while the editor was open');
+    expect(read('web-clips/stamp.md')).toContain('other');
   });
 
   it('reports an old copy that could not be removed, but keeps appending to the new one', async () => {
@@ -221,7 +242,7 @@ describe('duplicate images', () => {
 
   it('does not look in other clips', async () => {
     await create(pictures('first', 1), png('a'));
-    await writeNewClip(pictures('newer', 1), png('a'), 'web-clips', 'stamp2', '');
+    await writeNewClip(pictures('newer', 1), png('a'), 'web-clips', 'stamp2');
     expect(disk.has('web-clips/stamp2/img/image-01.png')).toBe(true);
   });
 });
@@ -231,7 +252,7 @@ describe('page copy', () => {
   const B = 'https://b.com/';
   const page = (content: string) => ({ mime: 'multipart/related', base64: btoa(content) });
   const createWithPage = (content: string) =>
-    writeNewClip(text('first'), [], 'web-clips', 'stamp', '', A, page(content));
+    writeNewClip(text('first'), [], 'web-clips', 'stamp', A, page(content));
   const append = (url: string, content: string) => appendToLastClip(text('more'), [], url, page(content));
   const copies = () =>
     Object.fromEntries(files().filter((f) => f.endsWith('.mhtml')).map((f) => [f.replace('web-clips/stamp/', ''), read(f)]));

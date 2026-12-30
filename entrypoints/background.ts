@@ -1,8 +1,16 @@
+import { dropUnusedImages } from '@/utils/assemble';
 import { bytesToBase64 } from '@/utils/base64';
-import { appendToLastClip, rewriteLastClip, saveEntirePage, writeNewClip } from '@/utils/clip-writer';
+import {
+  appendedText,
+  appendToLastClip,
+  requireLastClip,
+  rewriteLastClip,
+  saveEntirePage,
+  writeNewClip,
+} from '@/utils/clip-writer';
 import { saveErrorFile } from '@/utils/error-report';
 import { errorMessage, wrapError } from '@/utils/errors';
-import { showEditor, type IconPixels, type SaveLastClipMessage } from '@/utils/editor';
+import { showEditor, type EditorMessage, type EditorRequest, type IconPixels } from '@/utils/editor';
 import { resolveImage, type ResolvedImage } from '@/utils/images';
 import { linkedUrls } from '@/utils/links';
 import { readMhtmlImages } from '@/utils/mhtml';
@@ -11,9 +19,8 @@ import { getLastClip } from '@/utils/last-clip';
 import { fileExists, showDownloadUi, withSaving } from '@/utils/save';
 import { getFolder, getSeparateImages } from '@/utils/settings';
 import { showToast, type ToastKind } from '@/utils/toast';
-import type { ClipFailure, ClipImage, ClipResult, ImageData64, SaveReport } from '@/utils/types';
+import type { ClipDraft, ClipFailure, ClipImage, ClipResult, ImageData64, SaveReport } from '@/utils/types';
 
-type Mode = 'new' | 'append';
 type Tab = { id?: number; url?: string };
 
 interface SaveJob {
@@ -26,7 +33,8 @@ interface SaveJob {
   failed: string;
   /** Path of the file being saved, without extension. Only used if it was not saved. */
   path: () => Promise<string>;
-  work: () => Promise<SaveReport>;
+  /** Null if nothing is saved yet, because the editor was opened first. */
+  work: () => Promise<SaveReport | null>;
 }
 
 const DEFAULT_TITLE = 'Markdown: Edit Last Clip';
@@ -68,10 +76,11 @@ export default defineBackground(() => {
     else enqueue(() => run(tab, info.menuItemId === 'append-to-last-clip' ? 'append' : 'new'));
   });
   browser.action.onClicked.addListener((tab) => enqueue(() => openEditor(tab)));
-  browser.runtime.onMessage.addListener((message: SaveLastClipMessage, sender) => {
+  browser.runtime.onMessage.addListener((message: EditorMessage, sender) => {
     if (sender.id !== browser.runtime.id || message?.target !== 'background') return;
-    if (message.type !== 'save-last-clip') return;
-    enqueue(() => saveEdit(sender.tab ?? {}, message.markdown, message.downloadId));
+    const tab = sender.tab ?? {};
+    if (message.type === 'save-last-clip') enqueue(() => saveEdit(tab, message.markdown, message.downloadId));
+    else if (message.type === 'save-draft') enqueue(() => saveDraft(tab, message.markdown, message.draft));
   });
 });
 
@@ -85,17 +94,36 @@ function enqueue(job: () => Promise<void>): void {
   queue = queue.then(job);
 }
 
-async function run(tab: Tab, mode: Mode): Promise<void> {
-  const append = mode === 'append';
+/** Shows the clip in the editor. Nothing is saved until Save is clicked there, see `saveDraft`. */
+async function run(tab: Tab, mode: ClipDraft['mode']): Promise<void> {
   const date = await uniqueSecond();
   await save({
-    action: append ? 'Markdown: Append to Last Clip' : 'Markdown: New Clip',
+    ...clipJob(mode, timestamp(date)),
     tab,
+    work: async () => {
+      await clipTab(tab, mode, date);
+      return null;
+    },
+  });
+}
+
+/** Saves a clip with the text as it was in the editor. */
+async function saveDraft(tab: Tab, markdown: string, draft: ClipDraft): Promise<void> {
+  await save({
+    ...clipJob(draft.mode, draft.name),
+    tab: { id: tab.id, url: draft.url },
+    work: () => writeDraft(tab, markdown, draft),
+  });
+}
+
+function clipJob(mode: ClipDraft['mode'], name: string): Pick<SaveJob, 'action' | 'done' | 'failed' | 'path'> {
+  const append = mode === 'append';
+  return {
+    action: append ? 'Markdown: Append to Last Clip' : 'Markdown: New Clip',
     done: append ? 'Appended to' : 'Saved to',
     failed: append ? 'Could not append' : 'Could not save the clip',
-    path: () => (append ? lastClipPath() : newPath(date)),
-    work: () => clipTab(tab, mode, date),
-  });
+    path: () => (append ? lastClipPath() : newPath(name)),
+  };
 }
 
 /** Saves the page as an MHTML file and nothing else. The last clip stays the one to append to. */
@@ -106,7 +134,7 @@ async function savePage(tab: Tab): Promise<void> {
     tab,
     done: 'Saved to',
     failed: 'Could not save the page',
-    path: () => newPath(date),
+    path: () => newPath(timestamp(date)),
     work: async () => {
       if (tab.id === undefined) throw new Error('No page to save.');
       const page = await capturePage(tab.id);
@@ -122,6 +150,7 @@ async function save({ action, tab, done, failed, path, work }: SaveJob): Promise
   const context = (result: string) => () => errorContext(action, tab, started, result);
   try {
     const report = await work();
+    if (!report) return;
     const title = `${done} Downloads/${report.path}`;
     const details = [...report.warnings];
     if (report.errors.length) {
@@ -136,14 +165,14 @@ async function save({ action, tab, done, failed, path, work }: SaveJob): Promise
   }
 }
 
-async function newPath(date: Date): Promise<string> {
-  return `${await getFolder()}/${timestamp(date)}`;
+async function newPath(name: string): Promise<string> {
+  return `${await getFolder()}/${name}`;
 }
 
 /** Next to the last clip, unless that is gone: its folder must not come back just for an error file. */
 async function lastClipPath(): Promise<string> {
   const last = await getLastClip();
-  if (!last || !(await fileExists(last.downloadId))) return newPath(await uniqueSecond());
+  if (!last || !(await fileExists(last.downloadId))) return newPath(timestamp(await uniqueSecond()));
   return `${last.dir}/${last.file.replace(/\.md$/, '')}`;
 }
 
@@ -171,24 +200,20 @@ async function errorContext(action: string, tab: Tab, started: Date, result: str
 async function openEditor(tab: Tab): Promise<void> {
   try {
     if (tab.id === undefined) throw new Error('No page to show the editor on.');
-    const last = await getLastClip();
-    if (!last) throw new Error('There is no clip to edit yet.');
-    if (!(await fileExists(last.downloadId))) {
-      throw new Error('The last clip was moved or deleted. Save a new clip first.');
-    }
-    await browser.scripting
-      .executeScript({
-        target: { tabId: tab.id },
-        func: showEditor,
-        args: [last.file, last.markdown, last.downloadId, await loadIcon()],
-      })
-      .catch((error) => {
-        throw wrapError('Chrome could not show the editor on this page', error);
-      });
+    const last = await requireLastClip('There is no clip to edit yet.');
+    await injectEditor(tab.id, last.file, last.markdown, { type: 'save-last-clip', downloadId: last.downloadId });
   } catch (error) {
     console.error('[Web Clipper]', error);
     await showResult(tab.id, 'error', 'Could not open the editor', [errorMessage(error)]);
   }
+}
+
+async function injectEditor(tabId: number, file: string, markdown: string, request: EditorRequest): Promise<void> {
+  await browser.scripting
+    .executeScript({ target: { tabId }, func: showEditor, args: [file, markdown, request, await loadIcon()] })
+    .catch((error) => {
+      throw wrapError('Chrome could not show the editor on this page', error);
+    });
 }
 
 let icon: Promise<IconPixels | null> | undefined;
@@ -221,13 +246,26 @@ async function saveEdit(tab: Tab, markdown: string, downloadId: number): Promise
   });
 }
 
-async function clipTab(tab: Tab, mode: Mode, date: Date): Promise<SaveReport> {
+/** Reads the selection and shows the whole text of the file it would become, for an append with the earlier clips. */
+async function clipTab(tab: Tab, mode: ClipDraft['mode'], date: Date): Promise<void> {
+  if (tab.id === undefined) throw new Error('No page to clip.');
+  const last = mode === 'append' ? await requireLastClip('There is no clip to append to yet.') : null;
+  // Taken from the text itself, so that a link removed in the editor no longer counts.
+  const linked = last ? linkedUrls(last.markdown) : [];
+  const { markdown, nonce, images } = await readSelection(tab.id, linked, await getSeparateImages());
+  const url = tab.url ?? '';
+  const name = timestamp(date);
+  const text = last ? appendedText(last, markdown, url) : clipHeader(url, date) + markdown;
+  const draft: ClipDraft = { mode, url, name, nonce, images, downloadId: last?.downloadId ?? null };
+  await injectEditor(tab.id, last?.file ?? `${name}.md`, text, { type: 'save-draft', draft });
+}
+
+/** Captures the page and saves it with the text from the editor, which has closed by now. */
+async function writeDraft(tab: Tab, markdown: string, draft: ClipDraft): Promise<SaveReport> {
   if (tab.id === undefined) throw new Error('No page to clip.');
   const tabId = tab.id;
-  // Taken from the text itself, so that a link removed in the editor no longer counts.
-  const linked = mode === 'append' ? linkedUrls((await getLastClip())?.markdown ?? '') : [];
-  const clip = await readSelection(tabId, linked, await getSeparateImages());
-  const url = tab.url ?? '';
+  const { url, name, nonce, downloadId } = draft;
+  const clip = dropUnusedImages({ markdown, nonce, images: draft.images });
 
   // The Markdown matters most, so it is saved even without the page copy.
   let captured: Uint8Array | null = null;
@@ -241,9 +279,8 @@ async function clipTab(tab: Tab, mode: Mode, date: Date): Promise<SaveReport> {
   const resolved = await resolveImages(clip.images, captured, url);
   const page = captured && mhtmlFile(captured);
   const report = await withSaving(async () => {
-    if (mode === 'append') return appendToLastClip(clip, resolved, url, page);
-    const folder = await getFolder();
-    return writeNewClip(clip, resolved, folder, timestamp(date), clipHeader(url, date), url, page);
+    if (downloadId !== null) return appendToLastClip(clip, resolved, downloadId, url, page);
+    return writeNewClip(clip, resolved, await getFolder(), name, url, page);
   });
   if (captureError) {
     report.warnings.push(captureError.message);

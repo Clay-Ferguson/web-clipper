@@ -1,6 +1,6 @@
 # Web Clipper
 
-A Chrome Web Browser extension that saves the selected part of a web page as Markdown, with a copy of the whole page, in one click. The Markdown is for searching, and the copy shows the page as it was, with its images and layout. The images can also be saved separately (see [Options](#options)). Select what you want to save, then right-click the selection and click the "Web Clipper -> Markdown: New Clip" menu item, to save the content into your Downloads Folder.
+A Chrome Web Browser extension that saves the selected part of a web page as Markdown, with a copy of the whole page. The Markdown is for searching, and the copy shows the page as it was, with its images and layout. The images can also be saved separately (see [Options](#options)). Select what you want to save, then right-click the selection and click the "Web Clipper -> Markdown: New Clip" menu item. The Markdown opens in an editor, where you can check it and add notes. Click **Save** to save it into your Downloads Folder.
 
 ## Build and install
 
@@ -15,7 +15,9 @@ Other scripts: `npm run dev` (auto-reload), `npm test`, `npm run typecheck`, `np
 
 ## Use
 
-Select something, then right-click it and choose **Markdown: New Clip**. The context menu is the only way to clip: the toolbar icon opens the editor instead (see below). A message in the top right corner of the page confirms that the file was written and where it is. Click it to dismiss it.
+Select something, then right-click it and choose **Markdown: New Clip**. The Markdown opens in an editor over the page, so you can see what is about to be saved, change it, and add notes of your own. Click **Save** (or press `Ctrl+S`) to save the clip, or **Cancel** (or press `Esc`) to drop it. Nothing is written until you click **Save**, and the copy of the page is made at that point too.
+
+The context menu is the only way to clip: the toolbar icon opens the last clip in the editor instead (see [Editing the last clip](#editing-the-last-clip)). A message in the top right corner of the page confirms that the file was written and where it is. Click it to dismiss it.
 
 - Green: saved.
 - Amber: saved, but something went wrong, such as a page copy or an image that could not be saved.
@@ -33,7 +35,7 @@ It is separate from your clips: **Markdown: Append to Last Clip** and **Markdown
 
 ### Adding to a clip
 
-To collect several selections in one file, clip the first one as usual, then right-click each of the others and choose **Markdown: Append to Last Clip**. Each is added to the end of the most recent clip, below a `---` line. If the selection comes from a page whose address is not in the file yet, that address goes on its own line at the top of the appended part. Chrome groups the extension's menu items under a **Web Clipper** submenu.
+To collect several selections in one file, clip the first one as usual, then right-click each of the others and choose **Markdown: Append to Last Clip**. The editor opens here too, with the whole file: the selection is added to the end of the most recent clip, below a `---` line. The file stays as it was until you click **Save**. If the selection comes from a page whose address is not in the file yet, that address goes on its own line at the top of the appended part. Chrome groups the extension's menu items under a **Web Clipper** submenu.
 
 The copy of the page is updated too, or a new one is added if the address is different (see [Page copies](#page-copies)).
 
@@ -45,7 +47,7 @@ If the clip does not have its own folder yet and an appended selection needs one
 
 Click the toolbar icon, or right-click anywhere on the page and choose **Markdown: Edit Last Clip**, to open the most recent clip in a dialog over the page, in a fixed-width font. Change the text, then click **Save** (or press `Ctrl+S`) to write the file again, or **Cancel** (or press `Esc`) to close it without saving.
 
-The editor shows the extension's own copy of the file, for the same reason as above: edits made to the file in another program are not shown, and saving overwrites them. If something is appended to the clip while the editor is open, saving is refused so that the appended part is not lost; open the editor again.
+The editor shows the extension's own copy of the file, for the same reason as above: edits made to the file in another program are not shown, and saving overwrites them. If the clip is saved from another tab while the editor is open, saving is refused so that nothing from there is lost; open the editor again, or append the selection again.
 
 Chrome does not allow the editor on `chrome://` pages, the New Tab page, the Chrome Web Store, or the PDF viewer. There the toolbar icon shows a red exclamation mark instead; hover over it for the reason.
 
@@ -136,6 +138,8 @@ Links are always written with `https://`, even if the page has `http://`, so tha
 By default, the Markdown has no images at all: they are only in the [page copy](#page-copies). Links with nothing but an image in them are left out of the Markdown too.
 
 To have images in the Markdown as well, turn on **Download separate Images for Markdown** in the [options](#options). The rest of this section is about what happens then. The setting applies to each clip and each appended selection as it is made, so changing it does not affect what is already in a file.
+
+The images are saved when you click **Save** in the editor. Until then they have placeholders in the text, such as `![photo](webclip-1x2y3z-0-image)`, which become links to the files. Leave the placeholders as they are, or delete an image's whole `![...](...)` to leave that image out.
 
 Images already loaded by the page are taken from the browser's memory (`chrome.pageCapture`). Any that are not are downloaded once. If that fails too, the Markdown links to the original URL.
 

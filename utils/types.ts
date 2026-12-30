@@ -14,6 +14,22 @@ export interface ClipResult {
   images: ClipImage[];
 }
 
+/**
+ * A clip that is shown in the editor and not saved yet. The editor keeps it and hands it
+ * back on Save, since Chrome may stop the background worker while the editor is open.
+ */
+export interface ClipDraft {
+  mode: 'new' | 'append';
+  /** The page the clip came from. */
+  url: string;
+  /** Name for the files of a new clip, without extension. */
+  name: string;
+  nonce: string;
+  images: ClipImage[];
+  /** For an append: the download id of the last clip, to detect a change in the meantime. */
+  downloadId: number | null;
+}
+
 /** Handed back instead when the script fails, since Chrome does not pass on what a script throws. */
 export interface ClipFailure {
   message: string;

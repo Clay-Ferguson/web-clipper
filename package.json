@@ -2,7 +2,7 @@
   "name": "web-clipper",
   "version": "0.1.0",
   "private": true,
-  "description": "Save the selected part of a web page as Markdown, with a copy of the whole page, in one click.",
+  "description": "Save the selected part of a web page as Markdown, with a copy of the whole page.",
   "type": "module",
   "scripts": {
     "dev": "wxt",

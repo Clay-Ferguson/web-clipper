@@ -3,7 +3,7 @@ import { defineConfig } from 'wxt';
 export default defineConfig({
   manifest: {
     name: 'Web Clipper',
-    description: 'Save the selected part of a web page as Markdown, with a copy of the whole page, in one click.',
+    description: 'Save the selected part of a web page as Markdown, with a copy of the whole page.',
     minimum_chrome_version: '120',
     permissions: [
       'activeTab',

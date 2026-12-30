@@ -1,11 +1,13 @@
+import type { ClipDraft } from './types';
+
+/** What Save in the editor is for. */
+export type EditorRequest =
+  /** `downloadId` is the one the editor was opened with, to detect a change in the meantime. */
+  | { type: 'save-last-clip'; downloadId: number }
+  | { type: 'save-draft'; draft: ClipDraft };
+
 /** What the editor sends to the background worker when Save is clicked. */
-export interface SaveLastClipMessage {
-  target: 'background';
-  type: 'save-last-clip';
-  markdown: string;
-  /** The download id the editor was opened with, to detect a change in the meantime. */
-  downloadId: number;
-}
+export type EditorMessage = EditorRequest & { target: 'background'; markdown: string };
 
 /**
  * The extension's icon as raw RGBA pixels. An <img> in the page could be
@@ -17,11 +19,12 @@ export interface IconPixels {
 }
 
 /**
- * Shows a dialog over the page for editing the last clip's text.
+ * Shows a dialog over the page for editing a clip's text before it is saved.
+ * `request` goes back to the background worker with the text on Save, and nowhere on Cancel.
  * Chrome copies this function into the page as text, so it must not use
  * anything defined outside it.
  */
-export function showEditor(fileName: string, markdown: string, downloadId: number, icon: IconPixels | null): void {
+export function showEditor(fileName: string, markdown: string, request: EditorRequest, icon: IconPixels | null): void {
   const id = 'web-clipper-editor';
   document.getElementById(id)?.remove();
 
@@ -108,7 +111,7 @@ export function showEditor(fileName: string, markdown: string, downloadId: numbe
 
   const close = () => host.remove();
   const submit = () => {
-    const message: SaveLastClipMessage = { target: 'background', type: 'save-last-clip', markdown: text.value, downloadId };
+    const message: EditorMessage = { ...request, target: 'background', markdown: text.value };
     const runtime = (globalThis as unknown as { chrome: { runtime: { sendMessage(m: unknown): Promise<unknown> } } })
       .chrome.runtime;
     // The background worker reports the result with a toast.

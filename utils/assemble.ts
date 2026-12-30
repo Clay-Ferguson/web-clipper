@@ -1,7 +1,21 @@
-import { imageToken } from './types';
+import { imageToken, type ClipResult } from './types';
 
 /** What may come before the text of a line: indentation, quote and list markers, a link's bracket. */
 const LINE_START = /^[ \t]*(?:(?:[-*+>]|\d+\.)[ \t]+)*\[?$/;
+
+/** Leaves out images whose token is no longer in the text, as when it was deleted in the editor. */
+export function dropUnusedImages(clip: ClipResult): ClipResult {
+  const images: ClipResult['images'] = [];
+  let markdown = clip.markdown;
+  clip.images.forEach((image, i) => {
+    const token = imageToken(clip.nonce, i);
+    if (!markdown.includes(token)) return;
+    // Tokens go by position, so the ones after a dropped image move up.
+    markdown = markdown.replaceAll(token, imageToken(clip.nonce, images.length));
+    images.push(image);
+  });
+  return { ...clip, markdown, images };
+}
 
 /**
  * Replaces image tokens with links. `targets[i]` is a local file name, a remote

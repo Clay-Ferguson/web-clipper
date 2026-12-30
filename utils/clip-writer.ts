@@ -10,7 +10,37 @@ import type { ClipResult, ImageData64, SaveReport } from './types';
 const IMAGE_DIR = 'img';
 
 /**
+ * The last clip, if its file is still there. `missing` is the error if there is none.
+ * `openedWith` is the download id the editor was opened with: if the file was
+ * written since (by an append), saving would lose that, so it is refused.
+ */
+export async function requireLastClip(missing: string, openedWith?: number): Promise<LastClip> {
+  const last = await getLastClip();
+  if (!last) throw new Error(missing);
+  if (openedWith !== undefined && last.downloadId !== openedWith) {
+    throw new Error('The clip changed while the editor was open. Nothing was saved.');
+  }
+  if (!(await fileExists(last.downloadId))) {
+    throw new Error('The last clip was moved or deleted. Save a new clip first.');
+  }
+  return last;
+}
+
+/**
+ * The text of the last file with a clip added to the end.
+ * `url` is the page the clip came from: if the file does not mention it yet, it goes on a
+ * line of its own at the top of the appended part, so clips from other pages show their source.
+ */
+export function appendedText(last: LastClip, markdown: string, url: string): string {
+  // The address and the clip go right under the divider, with a blank line between them.
+  const source = url && !last.markdown.includes(url) ? `${url}\n\n` : '';
+  // Without the blank line above it, "---" would turn the previous line into a heading.
+  return `${last.markdown.trimEnd()}\n\n---\n${source}${markdown}`;
+}
+
+/**
  * Saves a clip as a new file, in its own folder if it has images or a page copy.
+ * The clip's Markdown is the whole text of the file, with its header.
  * `page` is the whole page at `url` as MHTML, saved unchanged next to the Markdown file.
  */
 export async function writeNewClip(
@@ -18,7 +48,6 @@ export async function writeNewClip(
   resolved: ResolvedImage[],
   folder: string,
   name: string,
-  header: string,
   url = '',
   page: ImageData64 | null = null,
 ): Promise<SaveReport> {
@@ -27,7 +56,7 @@ export async function writeNewClip(
   const copy = await savePage(page, url, ownDir, name, {});
   const ownFolder = images.anySaved || copy.saved;
   const dir = ownFolder ? ownDir : folder;
-  const markdown = header + images.body;
+  const markdown = images.body;
 
   const saved = await saveMarkdown(`${dir}/${name}.md`, markdown, 'uniquify');
   const warnings = [...images.warnings, ...copy.warnings];
@@ -50,22 +79,19 @@ export async function writeNewClip(
 }
 
 /**
- * Adds a clip to the end of the last file, moving it to its own folder if images or a page copy require one.
- * `url` is the page the clip came from: if the file does not mention it yet, it goes on a
- * line of its own at the top of the appended part, so clips from other pages show their source.
+ * Writes the last file again with a clip added, moving it to its own folder if images or a page copy require one.
+ * The clip's Markdown is the whole new text of the file (see `appendedText`), and
+ * `openedWith` the download id of the file that text was made from.
  * `page` replaces the copy from the same address, if there is one, so the newest is kept.
  */
 export async function appendToLastClip(
   clip: ClipResult,
   resolved: ResolvedImage[],
+  openedWith: number,
   url = '',
   page: ImageData64 | null = null,
 ): Promise<SaveReport> {
-  const last = await getLastClip();
-  if (!last) throw new Error('There is no clip to append to yet.');
-  if (!(await fileExists(last.downloadId))) {
-    throw new Error('The last clip was moved or deleted. Save a new clip first.');
-  }
+  const last = await requireLastClip('There is no clip to append to yet.', openedWith);
 
   const name = last.file.replace(/\.md$/, '');
   const ownDir = last.ownFolder ? last.dir : `${last.dir}/${name}`;
@@ -73,10 +99,7 @@ export async function appendToLastClip(
   const copy = await savePage(page, url, ownDir, name, last.pages ?? {});
   const move = (images.anySaved || copy.saved) && !last.ownFolder;
   const dir = move ? ownDir : last.dir;
-  // The address and the clip go right under the divider, with a blank line between them.
-  const source = url && !last.markdown.includes(url) ? `${url}\n\n` : '';
-  // Without the blank line above it, "---" would turn the previous line into a heading.
-  const markdown = `${last.markdown.trimEnd()}\n\n---\n${source}${images.body}`;
+  const markdown = images.body;
 
   const saved = await saveMarkdown(`${dir}/${last.file}`, markdown, move ? 'uniquify' : 'overwrite');
   const warnings = [...images.warnings, ...copy.warnings];
@@ -104,18 +127,10 @@ export async function appendToLastClip(
 
 /**
  * Replaces the text of the last file with what was typed in the editor.
- * `openedWith` is the download id the editor was opened with: if the file was
- * written since (by an append), saving would lose that, so nothing is saved.
+ * `openedWith` is the download id the editor was opened with (see `requireLastClip`).
  */
 export async function rewriteLastClip(markdown: string, openedWith: number): Promise<SaveReport> {
-  const last = await getLastClip();
-  if (!last) throw new Error('There is no clip to save to.');
-  if (last.downloadId !== openedWith) {
-    throw new Error('The clip changed while the editor was open. Nothing was saved.');
-  }
-  if (!(await fileExists(last.downloadId))) {
-    throw new Error('The last clip was moved or deleted. Save a new clip first.');
-  }
+  const last = await requireLastClip('There is no clip to save to.', openedWith);
 
   const saved = await saveMarkdown(`${last.dir}/${last.file}`, markdown, 'overwrite');
   const warnings: string[] = [];

@@ -7,7 +7,7 @@ import { imageToken } from '@/utils/types';
 type Call = { func?: { name: string }; files?: string[]; args?: unknown[]; injectImmediately?: boolean };
 let click: (info: object, tab: object) => void;
 let send: (message: object, sender: object) => void;
-let editors: [file: string, markdown: string, request: EditorRequest][];
+let editors: [file: string, markdown: string, request: EditorRequest, icon: unknown, includePage: boolean][];
 let files: Map<string, string>;
 let toasts: [kind: string, title: string, details: string[]][];
 let capture: () => Promise<Blob | undefined>;
@@ -34,6 +34,7 @@ beforeEach(async () => {
   pageId = 'first';
   readPage = async () => clipResult;
   await browser.storage.local.clear();
+  await browser.storage.sync.clear();
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
 
@@ -88,7 +89,7 @@ async function open(menuItemId: string) {
   return editors.at(-1)!;
 }
 /** Clicks Save in the editor, and waits for the message. */
-const saveEditor = ([, markdown, request]: (typeof editors)[number], includePage = false) =>
+const saveEditor = ([, markdown, request]: [string, string, EditorRequest, ...unknown[]], includePage = false) =>
   result(() => send({ ...request, target: 'background', markdown, includePage }, { id: browser.runtime.id, tab }));
 const clip = async (menuItemId: string, includePage = false) => saveEditor(await open(menuItemId), includePage);
 const choose = (menuItemId: string) => result(() => click({ menuItemId }, tab));
@@ -154,6 +155,21 @@ describe('editor before saving', () => {
     expect(kind).toBe('error');
     expect(details[0]).toBe('The clip changed while the editor was open. Nothing was saved.');
     expect(markdownFile()).toBe(saved);
+  });
+
+  it('opens with the checkbox as it was last set, for new clips and appends', async () => {
+    const check = async (includePage: boolean) => {
+      send({ target: 'background', type: 'set-include-page', includePage }, { id: browser.runtime.id, tab });
+      await vi.waitFor(async () => expect(await browser.storage.sync.get()).toEqual({ includePage }));
+    };
+    const first = await open('clip-selection');
+    expect(first[4]).toBe(false);
+    await saveEditor(first);
+    await check(true);
+    expect((await open('clip-selection'))[4]).toBe(true);
+    expect((await open('append-to-last-clip'))[4]).toBe(true);
+    await check(false);
+    expect((await open('clip-selection'))[4]).toBe(false);
   });
 
   it('does not even capture the page when it is not included', async () => {

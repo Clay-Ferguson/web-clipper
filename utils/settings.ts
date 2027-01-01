@@ -29,3 +29,13 @@ export async function getFolder(): Promise<string> {
 export async function setFolder(folder: string): Promise<void> {
   await browser.storage.sync.set({ folder: normalizeFolder(folder) });
 }
+
+/** Whether "Include MHTML File" in the editor was checked when it was last changed. */
+export async function getIncludePage(): Promise<boolean> {
+  const { includePage } = await browser.storage.sync.get('includePage');
+  return includePage === true;
+}
+
+export async function setIncludePage(includePage: boolean): Promise<void> {
+  await browser.storage.sync.set({ includePage });
+}

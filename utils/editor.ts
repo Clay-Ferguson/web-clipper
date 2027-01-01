@@ -14,6 +14,13 @@ export type EditorMessage = EditorRequest & {
   includePage: boolean;
 };
 
+/** What the editor sends to the background worker when "Include MHTML File" is checked or unchecked. */
+export interface IncludePageMessage {
+  target: 'background';
+  type: 'set-include-page';
+  includePage: boolean;
+}
+
 /**
  * The extension's icon as raw RGBA pixels. An <img> in the page could be
  * blocked by the page's Content Security Policy; a canvas cannot.
@@ -26,10 +33,17 @@ export interface IconPixels {
 /**
  * Shows a dialog over the page for editing a clip's text before it is saved.
  * `request` goes back to the background worker with the text on Save, and nowhere on Cancel.
+ * `includePageChecked` is how "Include MHTML File" starts out; the last clip does not have that checkbox.
  * Chrome copies this function into the page as text, so it must not use
  * anything defined outside it.
  */
-export function showEditor(fileName: string, markdown: string, request: EditorRequest, icon: IconPixels | null): void {
+export function showEditor(
+  fileName: string,
+  markdown: string,
+  request: EditorRequest,
+  icon: IconPixels | null,
+  includePageChecked = false,
+): void {
   const id = 'web-clipper-editor';
   document.getElementById(id)?.remove();
 
@@ -110,9 +124,9 @@ export function showEditor(fileName: string, markdown: string, request: EditorRe
   // The dialog is dark gray: Cancel is darker still, Save a blue that stands out from it.
   const cancel = button('Cancel', '#242424', '#5a5a5a', '#fff');
   const save = button('Save', '#1e6fd9', '#3d8bf0', '#fff');
-  // Not remembered: it is unchecked each time the editor opens.
   const includePage = document.createElement('input');
   includePage.type = 'checkbox';
+  includePage.checked = includePageChecked;
   includePage.style.cssText = 'width: 16px; height: 16px; margin: 0; cursor: pointer; accent-color: #1e6fd9; color-scheme: dark;';
   const includePageLabel = document.createElement('label');
   includePageLabel.style.cssText = 'display: flex; align-items: center; gap: 8px; margin-right: auto; cursor: pointer;';
@@ -123,22 +137,23 @@ export function showEditor(fileName: string, markdown: string, request: EditorRe
   panel.append(header, text, footer);
   root.append(panel);
 
-  const close = () => host.remove();
-  const submit = () => {
-    const message: EditorMessage = {
-      ...request,
-      target: 'background',
-      markdown: text.value,
-      includePage: includePage.checked,
-    };
+  const send = (message: EditorMessage | IncludePageMessage) => {
     const runtime = (globalThis as unknown as { chrome: { runtime: { sendMessage(m: unknown): Promise<unknown> } } })
       .chrome.runtime;
-    // The background worker reports the result with a toast.
     void runtime.sendMessage(message).catch(() => {});
+  };
+  const close = () => host.remove();
+  const submit = () => {
+    // The background worker reports the result with a toast.
+    send({ ...request, target: 'background', markdown: text.value, includePage: includePage.checked });
     close();
   };
   cancel.addEventListener('click', close);
   save.addEventListener('click', submit);
+  // Remembered right away, so that it stays as it is even after Cancel.
+  includePage.addEventListener('change', () => {
+    send({ target: 'background', type: 'set-include-page', includePage: includePage.checked });
+  });
 
   // Tab indents instead of leaving the text box; Esc and Ctrl+S still close it.
   const indent = '    ';

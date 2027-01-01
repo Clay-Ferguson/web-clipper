@@ -10,14 +10,14 @@ import {
 } from '@/utils/clip-writer';
 import { saveErrorFile } from '@/utils/error-report';
 import { errorMessage, notWritten, wrapError } from '@/utils/errors';
-import { showEditor, type EditorMessage, type EditorRequest, type IconPixels } from '@/utils/editor';
+import { showEditor, type EditorMessage, type EditorRequest, type IconPixels, type IncludePageMessage } from '@/utils/editor';
 import { resolveImage, type ResolvedImage } from '@/utils/images';
 import { linkedUrls } from '@/utils/links';
 import { readMhtmlImages } from '@/utils/mhtml';
 import { clipHeader, displayDate, timestamp } from '@/utils/naming';
 import { getLastClip } from '@/utils/last-clip';
 import { fileExists, showDownloadUi, withSaving } from '@/utils/save';
-import { getFolder } from '@/utils/settings';
+import { getFolder, getIncludePage, setIncludePage } from '@/utils/settings';
 import { showToast, type ToastKind } from '@/utils/toast';
 import type { ClipDraft, ClipFailure, ClipImage, ClipResult, ImageData64, SaveReport } from '@/utils/types';
 
@@ -81,12 +81,17 @@ export default defineBackground(() => {
     }
   });
   browser.action.onClicked.addListener((tab) => enqueue(() => openEditor(tab)));
-  browser.runtime.onMessage.addListener((message: EditorMessage, sender) => {
+  browser.runtime.onMessage.addListener((message: EditorMessage | IncludePageMessage, sender) => {
     if (sender.id !== browser.runtime.id || message?.target !== 'background') return;
     const tab = sender.tab ?? {};
     if (message.type === 'save-last-clip') enqueue(() => saveEdit(tab, message.markdown, message.downloadId));
     else if (message.type === 'save-draft') {
       enqueue(() => saveDraft(tab, message));
+    } else if (message.type === 'set-include-page') {
+      // Not in the queue, so that it does not wait for a clip that is being saved.
+      void setIncludePage(message.includePage).catch((error) => {
+        console.warn('[Web Clipper] checkbox not remembered', error);
+      });
     }
   });
 });
@@ -218,13 +223,19 @@ async function openEditor(tab: Tab): Promise<void> {
   }
 }
 
-async function injectEditor(tabId: number, file: string, markdown: string, request: EditorRequest): Promise<void> {
+async function injectEditor(
+  tabId: number,
+  file: string,
+  markdown: string,
+  request: EditorRequest,
+  includePage = false,
+): Promise<void> {
   await browser.scripting
     .executeScript({
       target: { tabId },
       injectImmediately: true,
       func: showEditor,
-      args: [file, markdown, request, await loadIcon()],
+      args: [file, markdown, request, await loadIcon(), includePage],
     })
     .catch((error) => {
       throw wrapError('Chrome could not show the editor on this page', error);
@@ -283,7 +294,7 @@ async function clipTab(
   const name = timestamp(date);
   const text = last ? appendedText(last, markdown, url) : clipHeader(url, date) + markdown;
   const draft: ClipDraft = { mode, url, name, nonce, images, downloadId: last?.downloadId };
-  await injectEditor(tabId, last?.file ?? `${name}.md`, text, { type: 'save-draft', draft });
+  await injectEditor(tabId, last?.file ?? `${name}.md`, text, { type: 'save-draft', draft }, await getIncludePage());
 }
 
 /** Saves the text from the editor, which has closed by now, with its images, and a copy of the page if that was checked. */

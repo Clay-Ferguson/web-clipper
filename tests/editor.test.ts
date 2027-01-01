@@ -58,16 +58,17 @@ describe('editor', () => {
   const draft: ClipDraft = { mode: 'new', url: 'https://e.com/', name: 'stamp', nonce: 'n', images: [] };
   const checkbox = () => root.querySelector<HTMLInputElement>('input[type=checkbox]');
 
-  it('offers to include the page for an unsaved clip, unchecked every time', () => {
-    for (let i = 0; i < 2; i++) {
-      showEditor('stamp.md', 'x', { type: 'save-draft', draft }, null);
-      expect(checkbox()!.checked).toBe(false);
-      expect(checkbox()!.closest('label')!.textContent).toBe('Include MHTML File');
-      checkbox()!.closest('label')!.click();
-      expect(checkbox()!.checked).toBe(true);
-      button('Save').click();
-      expect(sendMessage).toHaveBeenLastCalledWith(expect.objectContaining({ includePage: true }));
-    }
+  it.each([false, true])('offers to include the page for an unsaved clip, starting out as %s', (checked) => {
+    showEditor('stamp.md', 'x', { type: 'save-draft', draft }, null, checked);
+    expect(checkbox()!.checked).toBe(checked);
+    expect(checkbox()!.closest('label')!.textContent).toBe('Include MHTML File');
+    expect(sendMessage).not.toHaveBeenCalled();
+    checkbox()!.closest('label')!.click();
+    expect(checkbox()!.checked).toBe(!checked);
+    // Sent before Save, so that it is remembered after Cancel too.
+    expect(sendMessage.mock.calls).toEqual([[{ target: 'background', type: 'set-include-page', includePage: !checked }]]);
+    button('Save').click();
+    expect(sendMessage).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'save-draft', includePage: !checked }));
   });
 
   it('does not offer that when editing the last clip', () => {

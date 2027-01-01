@@ -19,7 +19,7 @@ Other scripts: `npm run dev` (auto-reload), `npm test`, `npm run typecheck`, `np
 
 Select something, then right-click it and choose **Markdown: New Clip**. The Markdown opens in an editor over the page, so you can see what is about to be saved, change it, and add notes of your own. Click **Save** (or press `Ctrl+S`) to save the clip, or **Cancel** (or press `Esc`) to drop it. Nothing is written until you click **Save**.
 
-To save a copy of the whole page as well, check **Include MHTML File** below the text before you click **Save**. It is unchecked each time the editor opens. The copy is made when you click **Save**. See [Page copies](#page-copies).
+To save a copy of the whole page as well, check **Include MHTML File** below the text before you click **Save**. The checkbox stays the way you last set it, also if you then click **Cancel**. The copy is made when you click **Save**. See [Page copies](#page-copies).
 
 The context menu is the only way to clip: the toolbar icon opens the last clip in the editor instead (see [Editing the last clip](#editing-the-last-clip)). A message in the top right corner of the page confirms that the file was written and where it is. Click it to dismiss it.
 

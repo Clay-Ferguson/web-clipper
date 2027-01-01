@@ -31,6 +31,15 @@ If there was an error, everything known about it is also written to a file next 
 
 The icon shows the same thing as a check mark or an exclamation mark (hover over it for the reason), since Chrome does not allow messages on some pages.
 
+### Helpful Tip
+
+There are two ways to select the part of a page you want to clip:
+
+- **Click and drag**: the usual way. Hold down the mouse button and drag over the text. This works well for small selections.
+- **Click, then Shift+Click**: click where the selection should start, scroll to where it should end, then hold down `Shift` and click there. Everything in between is selected.
+
+**For large regions of a page, Click and SHIFT+Click is often much more convenient**, since you don't have to keep dragging while the page scrolls. You can scroll any way you like between the two clicks. If you end up in the wrong spot, hold down `SHIFT` key and click again to move the end. Just avoid making the first click on a link, since that opens the link.
+
 ### Saving the entire page
 
 Right-click anywhere on the page and choose **MHTML: Save Entire Page** to save the whole page as a single `.mhtml` file, without Markdown. Nothing needs to be selected, and a selection makes no difference. See [Page copies](#page-copies) for what is in the file.
